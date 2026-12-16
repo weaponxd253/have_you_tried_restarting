@@ -34,10 +34,21 @@ Learning and replay features include one-line supervisor debrief lessons, derive
 
 Open `index.html` in a browser with an internet connection to load Phaser 3.90. The shift starts in a fixed 960 × 720 IT department. Use WASD or the arrow keys to walk and press E near an object.
 
-- **Workstation** opens the ticket interface. Use **Start Shift** there to receive the first incident.
-- **Help-desk phone** can start the shift and opens the next available phone ticket when one is waiting.
+- **Workstation** sits you down at the desk (see below). Open the queue on the monitor and choose **Start shift** to receive the first incident.
+- **Help-desk phone** can start the shift and takes the next waiting phone ticket to the desk.
 - **Printer** reports its queue status. **Equipment cabinet** shows the shift’s remaining dispatch and escalation resources.
 - **Department exit** ends the shift and opens the existing summary.
+
+### The desk
+
+Working a ticket happens at a close-up of the desk (`desk.js`), a second Phaser scene drawn over `assets/desk-view.webp`. Click an object or use the keys shown along the bottom:
+
+- **Monitor** (M) zooms in on the screen. Its apps are the ticket report, the live queue, and three investigation mini-games: **Diagnostics** (find the log line that explains the ticket), **Identity** (flag every detail where the caller's claim and the directory disagree) and **Records** (pull the requester's file). **Resolve** holds the troubleshooting steps and final actions.
+- **Phone** (C) calls the requester for a follow-up answer.
+- **Notepad** (B) opens the evidence board: evidence cards are pinned as they are found (red pin risk, green good, blue neutral, white the initial report), and diagnosis, category and priority are set from the bar below the board.
+- **Inbox tray** opens the queue; **outbox tray** opens Resolve, and a closed ticket is filed into it.
+
+Mini-games change only the time an action costs: a clean first attempt saves 2 minutes and each mistake adds 1. They never change what is revealed. Each case describes its identity check in `minigames.verify`: the rows of what the requester claims against what the records say, and optional column labels. Mismatches appear only where the case's directory check really finds a problem (the CEO MFA call and the payroll walk-up); everywhere else the right answer is to submit with no flags. Follow-up tickets get a check against their original ticket, and a case without data falls back to a plain check. **Classic view** in the desk header opens the original workstation interface, which drives the same engine.
 
 `engine.js` owns the shift state and publishes updates used by both `department.js` and the workstation in `script.js`. Walking does not advance the clock. Ticket actions and waiting still spend shift time.
 

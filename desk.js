@@ -1,0 +1,778 @@
+// The close-up desk: monitor apps, phone, in/out trays and the evidence board.
+// Every action ends in the same engine calls the classic workstation uses, so scoring,
+// SLA timers, follow-ups and close reviews behave identically in both views.
+// eslint-disable-next-line no-unused-vars
+function createDeskScene({ engine, world, onLeave, onClassic }) {
+  const ART_W = 1672;
+  const ART_H = 941;
+  const VIEW_W = 960;
+  const ART_TOP = 90;
+  const artScale = VIEW_W / ART_W;
+  const art = (x, y) => [x * artScale, ART_TOP + y * artScale];
+  const artRect = (x1, y1, x2, y2) => {
+    const [x, y] = art(x1, y1);
+    return [x, y, (x2 - x1) * artScale, (y2 - y1) * artScale];
+  };
+
+  // The monitor's screen in game coordinates, and the zoom that makes it 900 px wide.
+  const [screenX, screenY, screenW, screenH] = artRect(386, 128, 1287, 538);
+  const zoomLevel = 900 / screenW;
+  const screenCenter = [screenX + screenW / 2, screenY + screenH / 2];
+  const zoomedX = 480 - (screenW * zoomLevel) / 2;
+  const zoomedY = 360 - (screenH * zoomLevel) / 2;
+
+  const hotspots = [
+    { id: "monitor", label: "Monitor", rect: artRect(370, 108, 1305, 560) },
+    { id: "keyboard", label: "Monitor", rect: artRect(460, 675, 1165, 810) },
+    { id: "phone", label: "Phone · Call requester", rect: artRect(35, 495, 370, 760) },
+    { id: "inbox", label: "Inbox · Ticket queue", rect: artRect(1340, 420, 1645, 552) },
+    { id: "outbox", label: "Outbox · Troubleshoot & close", rect: artRect(1340, 552, 1645, 672) },
+    { id: "notepad", label: "Notes · Evidence board", rect: artRect(185, 705, 430, 828) }
+  ];
+
+  const tools = {
+    diagnostics: { app: "diagnostics", icon: "icon-diagnostics", title: "Diagnostics" },
+    verify: { app: "verify", icon: "icon-verify", title: "Identity check" },
+    records: { app: "records", icon: "icon-records", title: "Records" }
+  };
+
+  const noiseLog = [
+    "svc-health: heartbeat OK (14 ms)",
+    "dhcp: lease renewed for 10.4.12.77",
+    "backup: nightly job completed, 0 errors",
+    "av: definitions current (v1.8.442)",
+    "print-spool: queue empty on PRN-2F",
+    "ntp: clock drift 2 ms, within tolerance",
+    "wifi-ctrl: AP-3F-02 serving 18 clients",
+    "patch: maintenance window scheduled 22:00",
+    "sso: session refresh OK for 41 users",
+    "disk: FS-01 volume D: 61% used",
+    "mail-gw: 1,204 messages delivered, 0 queued",
+    "dns: cache hit ratio 97%",
+    "license: 212 of 250 office seats in use",
+    "ups: battery test passed in server room",
+    "edr: scheduled scan finished on 212 endpoints with no new detections since the last policy update.",
+    "change-mgmt: printer firmware rollout for floor 2 is approved and will run after business hours tonight.",
+    "helpdesk-portal: password self-service usage is up 4% week over week, mostly from the sales floor.",
+    "network: core switch uplink utilization peaked at 38% during the morning login rush, well within limits."
+  ];
+
+  const pinFrame = { red: 0, green: 1, blue: 2, yellow: 3, white: 4, black: 5 };
+  const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const hash = (text) => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const modalOpen = () => Boolean(document.querySelector(".modal-backdrop:not(.hidden)"));
+
+  // ---- DOM layer: HUD strips, the monitor's screen, the phone call box and board controls ----
+  const ui = document.createElement("div");
+  ui.className = "desk-ui";
+  ui.hidden = true;
+  ui.innerHTML = `
+    <header class="desk-hud desk-hud-top">
+      <button type="button" class="desk-button" data-act="back">◂ <span data-back-label>Floor</span> <kbd>Esc</kbd></button>
+      <div class="desk-ticket">
+        <strong data-ref="title">No ticket selected</strong>
+        <span data-ref="meta">Open the inbox to pick up work.</span>
+      </div>
+      <div class="desk-status">
+        <span class="desk-clock" data-ref="clock"></span>
+        <span class="sla-chip hidden" data-ref="sla"></span>
+      </div>
+      <button type="button" class="desk-button subtle" data-act="classic" title="Open the full workstation interface">Classic view</button>
+    </header>
+    <section class="desk-screen" data-ref="screen" aria-label="Workstation monitor"></section>
+    <section class="desk-call ui-frame" data-ref="call" hidden aria-live="polite">
+      <div class="desk-call-head"><span data-ref="call-who"></span><button type="button" class="desk-button" data-act="hangup">Hang up</button></div>
+      <p data-ref="call-line"></p>
+    </section>
+    <footer class="desk-hud desk-hud-bottom">
+      <div class="desk-next" data-ref="next">
+        <span class="desk-stage" data-ref="stage"></span>
+        <div><strong data-ref="next-title"></strong><span data-ref="next-hint"></span></div>
+      </div>
+      <div class="desk-board-controls" data-ref="board-controls" hidden></div>
+      <div class="desk-keys">
+        <button type="button" class="desk-button" data-act="monitor"><kbd>M</kbd> Monitor</button>
+        <button type="button" class="desk-button" data-act="phone"><kbd>C</kbd> Call</button>
+        <button type="button" class="desk-button" data-act="board"><kbd>B</kbd> Board <span class="desk-badge" data-ref="badge" hidden></span></button>
+      </div>
+      <p class="desk-toast" data-ref="toast" role="status"></p>
+    </footer>
+  `;
+  world.append(ui);
+  const ref = (name) => ui.querySelector(`[data-ref="${name}"]`);
+  const screen = ref("screen");
+  screen.style.setProperty("--x", zoomedX);
+  screen.style.setProperty("--y", zoomedY);
+  screen.style.setProperty("--w", 900);
+  screen.style.setProperty("--h", screenH * zoomLevel);
+
+  return class DeskScene extends Phaser.Scene {
+    constructor() {
+      super("desk");
+    }
+
+    preload() {
+      this.load.image("desk-view", "assets/desk-view.webp");
+      this.load.image("corkboard", "assets/corkboard.webp");
+      for (const card of ["blank", "good", "risk", "info"]) this.load.image("card-" + card, "assets/card-" + card + ".png");
+      this.load.spritesheet("pushpins", "assets/pushpins.png", { frameWidth: 32, frameHeight: 32 });
+    }
+
+    create(data) {
+      this.mode = "desk"; // desk | monitor | board | call
+      this.app = "ticket";
+      this.games = {};
+      this.seenCards = {};
+      this.boardTab = "diagnosis";
+      this.cameras.main.setBackgroundColor("#0b111a");
+      this.add.image(0, ART_TOP, "desk-view").setOrigin(0).setDisplaySize(VIEW_W, ART_H * artScale);
+
+      this.focusRing = this.add.graphics().setDepth(5);
+      this.hint = this.add.graphics().setDepth(4);
+      this.tooltip = this.add.text(0, 0, "", {
+        fontFamily: "monospace", fontSize: "15px", color: "#e8fbff", backgroundColor: "#131f30", padding: { x: 8, y: 4 }, resolution: 2
+      }).setOrigin(0.5, 1).setDepth(6).setVisible(false);
+      this.hovered = null;
+      for (const spot of hotspots) {
+        const [x, y, w, h] = spot.rect;
+        spot.zone = this.add.zone(x, y, w, h).setOrigin(0).setInteractive({ useHandCursor: true });
+        spot.zone.on("pointerover", () => { this.hovered = spot; this.drawFocus(); });
+        spot.zone.on("pointerout", () => { if (this.hovered === spot) this.hovered = null; this.drawFocus(); });
+        spot.zone.on("pointerdown", () => this.useHotspot(spot.id));
+      }
+
+      this.board = this.add.container(0, 0).setDepth(20).setVisible(false);
+      this.board.add(this.add.image(0, ART_TOP, "corkboard").setOrigin(0).setDisplaySize(VIEW_W, ART_H * artScale));
+      this.boardItems = this.add.container(0, 0);
+      this.board.add(this.boardItems);
+      this.paper = this.add.image(0, 0, "card-blank").setDepth(30).setVisible(false);
+
+      ui.addEventListener("click", (event) => this.onClick(event));
+      this.keyHandler = (event) => this.onKey(event);
+      window.addEventListener("keydown", this.keyHandler);
+      this.unsubscribe = engine.subscribe((type) => {
+        if (!this.scene.isActive()) return;
+        if (type === "change") this.render();
+        if (type === "review") this.fileToOutbox();
+        if (type === "restart" || type === "summary") this.leave();
+      });
+      this.events.on("wake", (_sys, wakeData) => this.enter(wakeData?.app));
+      this.events.on("sleep", () => { ui.hidden = true; });
+      this.enter(data?.app);
+    }
+
+    // ---- entering, leaving and view changes ----
+    enter(app) {
+      ui.hidden = false;
+      this.setMode("desk", true);
+      if (app) this.openApp(app);
+      else if (!engine.selectedCase() || engine.selectedCase().status === "resolved") this.openApp("queue");
+      this.render();
+    }
+
+    leave() {
+      if (!this.scene.isActive()) return;
+      this.setMode("desk", true);
+      ui.hidden = true;
+      onLeave();
+    }
+
+    back() {
+      if (this.mode === "call") this.endCall();
+      else if (this.mode === "monitor" || this.mode === "board") this.setMode("desk");
+      else this.leave();
+    }
+
+    setMode(mode, instant = false) {
+      const cam = this.cameras.main;
+      this.mode = mode;
+      const zoomed = mode === "monitor";
+      const [cx, cy] = zoomed ? screenCenter : [480, 360];
+      const zoom = zoomed ? zoomLevel : 1;
+      if (instant) {
+        cam.setZoom(zoom).centerOn(cx, cy);
+      } else {
+        cam.pan(cx, cy, 380, "Sine.easeInOut", true);
+        cam.zoomTo(zoom, 380, "Sine.easeInOut", true);
+      }
+      ui.dataset.mode = mode;
+      if (mode !== "call") {
+        clearInterval(this.typer);
+        clearTimeout(this.ring);
+        ref("call").hidden = true;
+      }
+      ui.querySelector("[data-back-label]").textContent = mode === "desk" ? "Floor" : "Desk";
+      this.board.setVisible(mode === "board");
+      for (const spot of hotspots) spot.zone.input.enabled = mode === "desk";
+      if (mode !== "desk") this.hovered = null;
+      this.boardEntering = mode === "board";
+      this.render();
+    }
+
+    openApp(app) {
+      this.app = app;
+      if (this.mode !== "monitor") this.setMode("monitor");
+      else this.render();
+    }
+
+    useHotspot(id) {
+      if (modalOpen()) return;
+      if (id === "monitor" || id === "keyboard") this.openApp(this.app);
+      if (id === "inbox") this.openApp("queue");
+      if (id === "outbox") this.openApp("routing");
+      if (id === "phone") this.startCall();
+      if (id === "notepad") this.setMode("board");
+    }
+
+    onKey(event) {
+      if (!this.scene.isActive() || ui.hidden || world.closest("[hidden]") || modalOpen()) return;
+      if (document.querySelector("dialog[open]")) return;
+      const key = event.key.toLowerCase();
+      if (key === "escape") this.back();
+      else if (key === "m") this.openApp(this.app);
+      else if (key === "c") this.startCall();
+      else if (key === "b") this.setMode(this.mode === "board" ? "desk" : "board");
+      else return;
+      event.preventDefault();
+    }
+
+    onClick(event) {
+      const button = event.target.closest("[data-act]");
+      if (!button || button.disabled) return;
+      const { act, id } = button.dataset;
+      const item = engine.selectedCase();
+      if (act === "back") this.back();
+      if (act === "classic") onClassic();
+      if (act === "monitor") this.openApp(this.app);
+      if (act === "phone") this.startCall();
+      if (act === "board") this.setMode(this.mode === "board" ? "desk" : "board");
+      if (act === "hangup") this.endCall();
+      if (act === "app") this.openApp(id);
+      if (act === "select") { engine.selectTicket(id); this.openApp("ticket"); }
+      if (act === "wait") engine.waitForWork();
+      if (act === "hold") (item?.onHold ? engine.resumeCurrent : engine.postponeCurrent)();
+      if (act === "tab") { this.boardTab = id; this.renderBoardControls(); }
+      if (act === "diagnosis") engine.chooseDiagnosis(id);
+      if (act === "category") engine.chooseCategory(id);
+      if (act === "priority") { engine.choosePriority(id); this.cameras.main.shake(140, 0.006); }
+      if (act === "troubleshoot") engine.toggleTroubleshooting(id);
+      if (act === "resolve") engine.requestResolve(id);
+      if (act === "pick") this.pick(button);
+      if (act === "flag") this.flag(id);
+      if (act === "submit-verify") this.submitVerify();
+      if (act === "scan") this.finishTool(button.dataset.tool, 0, "Check complete.");
+    }
+
+    // ---- rendering ----
+    render() {
+      if (ui.hidden) return;
+      const item = engine.selectedCase();
+      const { state } = engine;
+      ref("clock").textContent = engine.formatTime(state.time);
+      ref("title").textContent = item ? item.title : "No ticket selected";
+      ref("meta").textContent = item ? `${item.channel} · ${item.requester} · ${item.department}` : "Open the inbox to pick up work.";
+      const sla = ref("sla");
+      sla.className = "sla-chip";
+      if (!item || item.status === "resolved") {
+        sla.classList.add("hidden");
+      } else if (item.onHold) {
+        sla.classList.add("hold");
+        sla.textContent = `On hold until ${engine.formatTime(item.holdUntil)}`;
+      } else {
+        const left = engine.slaDueMinute(item) - state.time;
+        sla.textContent = left <= 0 ? "SLA breached" : `SLA ${left}m left`;
+        if (left <= 0) sla.classList.add("danger");
+        else if (left <= 10) sla.classList.add("warn");
+      }
+      const next = engine.nextActionFor(item);
+      ref("stage").textContent = engine.stageLabel(item);
+      ref("next-title").textContent = next.title;
+      ref("next-hint").textContent = this.deskHint(item, next);
+      const fresh = item ? this.cardsFor(item).filter((card) => !card.missing && !this.seen(item).has(card.key)).length : 0;
+      ref("badge").hidden = !fresh;
+      ref("badge").textContent = fresh;
+      ui.querySelector('[data-act="phone"]').disabled = !engine.workable(item);
+      this.renderScreen(item);
+      if (this.mode === "board") this.renderBoard();
+      this.renderBoardControls();
+      this.drawHint(next.target);
+    }
+
+    deskHint(item, next) {
+      const where = {
+        queue: "Open the inbox tray to take the first call.",
+        resume: "Resume it from the ticket screen, or pick other work from the inbox.",
+        actions: "Use the monitor tools or call the requester to gather evidence.",
+        diagnosis: "Open the evidence board (notepad) to classify.",
+        category: "Open the evidence board (notepad) to classify.",
+        priority: "Open the evidence board (notepad) to stamp a priority.",
+        classification: "Open the evidence board (notepad) to classify.",
+        troubleshoot: "Use the outbox tray to pick a troubleshooting step.",
+        resolution: "Use the outbox tray to choose the final action."
+      };
+      if (item?.status === "resolved") return "Ticket closed. Check the inbox for the next one.";
+      return where[next.target] || next.hint;
+    }
+
+    drawHint(target) {
+      const map = { queue: "inbox", resume: "inbox", actions: "monitor", diagnosis: "notepad", category: "notepad", priority: "notepad", classification: "notepad", troubleshoot: "outbox", resolution: "outbox" };
+      const spot = hotspots.find((entry) => entry.id === map[target]);
+      this.hint.clear();
+      this.hintSpot = this.mode === "desk" ? spot : null;
+      this.drawFocus();
+    }
+
+    drawFocus() {
+      this.focusRing.clear();
+      const spot = this.hovered;
+      this.tooltip.setVisible(Boolean(spot));
+      if (!spot) return;
+      const [x, y, w, h] = spot.rect;
+      this.focusRing.lineStyle(3, 0x8af1d1, 0.95).strokeRoundedRect(x, y, w, h, 10);
+      this.tooltip.setText(spot.label).setPosition(Phaser.Math.Clamp(x + w / 2, 120, 840), Math.max(ART_TOP + 26, y - 6));
+    }
+
+    update(time) {
+      // Keep the HTML screen glued to the monitor while the camera zooms.
+      const cam = this.cameras.main;
+      const z = cam.zoom;
+      const midX = cam.scrollX + cam.width / 2;
+      const midY = cam.scrollY + cam.height / 2;
+      const left = 480 + (screenX - midX) * z;
+      const top = 360 + (screenY - midY) * z;
+      const transform = `${(left - zoomedX).toFixed(2)},${(top - zoomedY).toFixed(2)},${(z / zoomLevel).toFixed(4)}`;
+      if (transform !== this.lastTransform) {
+        this.lastTransform = transform;
+        const [tx, ty, scale] = transform.split(",");
+        screen.style.setProperty("--tx", tx);
+        screen.style.setProperty("--ty", ty);
+        screen.style.setProperty("--scale", scale);
+      }
+      this.hint.clear();
+      if (this.hintSpot && this.mode === "desk" && this.hovered !== this.hintSpot) {
+        const [x, y, w, h] = this.hintSpot.rect;
+        const pulse = 0.35 + 0.35 * Math.sin(time / 260);
+        this.hint.lineStyle(3, 0xffc861, pulse).strokeRoundedRect(x - 2, y - 2, w + 4, h + 4, 12);
+      }
+    }
+
+    toast(text, tone = "neutral") {
+      const toast = ref("toast");
+      toast.textContent = text;
+      toast.dataset.tone = tone;
+      toast.classList.remove("show");
+      void toast.offsetWidth;
+      toast.classList.add("show");
+    }
+
+    // ---- the monitor ----
+    renderScreen(item) {
+      const apps = [
+        { id: "ticket", label: "Ticket", glyph: "▤" },
+        { id: "queue", label: "Queue", glyph: "☰", count: engine.openCases().length },
+        { id: "diagnostics", label: "Diagnostics", icon: "icon-diagnostics" },
+        { id: "verify", label: "Identity", icon: "icon-verify" },
+        { id: "records", label: "Records", icon: "icon-records" },
+        { id: "routing", label: "Resolve", icon: "icon-routing" }
+      ];
+      const done = (id) => item && item.revealed.includes(id);
+      const rail = apps.map((app) => `
+        <button type="button" class="screen-app ${this.app === app.id ? "active" : ""}" data-act="app" data-id="${app.id}">
+          ${app.icon ? `<img src="assets/${app.icon}.png" alt="">` : `<span class="screen-glyph">${app.glyph}</span>`}
+          <span>${app.label}</span>
+          ${done(app.id) ? '<i class="screen-done">✓</i>' : ""}
+          ${app.count ? `<i class="screen-count">${app.count}</i>` : ""}
+        </button>`).join("");
+      const body = {
+        ticket: () => this.ticketApp(item),
+        queue: () => this.queueApp(item),
+        diagnostics: () => this.toolApp(item, "diagnostics"),
+        verify: () => this.toolApp(item, "verify"),
+        records: () => this.toolApp(item, "records"),
+        routing: () => this.routingApp(item)
+      }[this.app]();
+      screen.innerHTML = `<nav class="screen-rail">${rail}</nav><div class="screen-body">${body}</div>`;
+    }
+
+    ticketApp(item) {
+      if (!item) return `<h3>No ticket open</h3><p class="screen-muted">Pick up work from the queue.</p>
+        <button type="button" class="screen-button primary" data-act="app" data-id="queue">Open queue</button>`;
+      const facts = Object.entries(item.facts || {}).map(([k, v]) => `<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join("");
+      const reqs = engine.requirementItems(item).map((r) => `<span class="${r.done ? "done" : ""}">${r.done ? "✓" : "○"} ${r.label}</span>`).join("");
+      const holdLabel = item.onHold ? "Resume now" : `Postpone ${engine.HOLD_MINUTES}m`;
+      return `
+        <div class="screen-head"><h3>${escape(item.title)}</h3><span class="screen-tag">${escape(item.channel)}</span></div>
+        <p class="screen-report">“${escape(item.report)}”</p>
+        <div class="screen-signals">${engine.signalTags(item).map((s) => `<span>${escape(s)}</span>`).join("")}</div>
+        <dl class="screen-facts">${facts}</dl>
+        <div class="screen-reqs">${reqs}<span>· Evidence ${engine.evidenceCount(item)}/${engine.evidenceTotal(item)}</span></div>
+        ${item.status === "resolved" ? "" : `<button type="button" class="screen-button" data-act="hold" ${item.onHold || engine.workable(item) ? "" : "disabled"}>${holdLabel}</button>`}`;
+    }
+
+    queueApp(selected) {
+      const { active } = engine.queueOrder(engine.openCases());
+      const closed = engine.availableCases().filter((item) => item.status === "resolved");
+      const rows = active.map((item) => {
+        const left = engine.slaDueMinute(item) - engine.state.time;
+        const tone = item.onHold ? "hold" : left <= 0 ? "danger" : left <= 10 ? "warn" : "";
+        return `<button type="button" class="queue-row ${item.id === selected?.id ? "active" : ""}" data-act="select" data-id="${item.id}">
+          <span class="screen-tag">${escape(item.channel)}</span>
+          <strong>${escape(item.title)}</strong>
+          <span class="sla-chip ${tone}">${item.onHold ? "Held" : left <= 0 ? "Breached" : `${left}m`}</span>
+        </button>`;
+      }).join("");
+      const started = engine.state.time > engine.START_MINUTE || engine.availableCases().length;
+      return `
+        <div class="screen-head"><h3>Live queue</h3><span class="screen-muted">${closed.length} closed</span></div>
+        ${rows || `<p class="screen-muted">${started ? "No open tickets right now." : "The shift has not started."}</p>`}
+        <button type="button" class="screen-button ${rows ? "" : "primary"}" data-act="wait">${started ? "Wait for work" : "Start shift"}</button>`;
+    }
+
+    // ---- investigation mini-games ----
+    gameFor(item, tool) {
+      const key = item.id + ":" + tool;
+      if (!this.games[key]) this.games[key] = this.newGame(item, tool);
+      return this.games[key];
+    }
+
+    newGame(item, tool) {
+      const seed = hash(item.id + tool);
+      if (tool === "diagnostics") {
+        const lines = [];
+        for (let i = 0; lines.length < 6; i++) {
+          const line = noiseLog[(seed + i * 5) % noiseLog.length];
+          if (!lines.includes(line)) lines.push(line);
+        }
+        const entry = item.reveals.diagnostics;
+        const at = seed % 7;
+        lines.splice(at, 0, `${entry.source.toLowerCase().replace(/\s+/g, "-")}: ${entry.text}`);
+        return { answer: at, lines, misses: 0, wrong: [] };
+      }
+      if (tool === "records") {
+        const others = engine.state.cases.filter((other) => other.id !== item.id && other.requester !== item.requester);
+        const names = [...new Set(others.map((other) => `${other.requester} · ${other.department}`))];
+        const rows = names.slice(seed % 3, (seed % 3) + 4);
+        const at = seed % (rows.length + 1);
+        rows.splice(at, 0, `${item.requester} · ${item.department}`);
+        return { answer: at, rows, misses: 0, wrong: [] };
+      }
+      if (tool === "verify") return { flags: [] };
+      return {};
+    }
+
+    toolApp(item, tool) {
+      const action = engine.investigationActions.find((entry) => entry.id === tool);
+      const header = `<div class="screen-head"><h3>${tools[tool].title}</h3><span class="screen-muted">${action.cost}m · ${escape(action.description)}</span></div>`;
+      if (!item) return header + `<p class="screen-muted">Select a ticket first.</p>`;
+      if (item.revealed.includes(tool)) {
+        const entry = item.reveals[tool];
+        return header + `<div class="screen-result ${entry.tone}"><strong>${escape(entry.source)}</strong><p>${escape(entry.text)}</p><span>Pinned to the evidence board.</span></div>`;
+      }
+      if (!engine.workable(item)) return header + `<p class="screen-muted">${item.onHold ? "Ticket is on hold. Resume it first." : "Ticket is closed."}</p>`;
+      const game = this.gameFor(item, tool);
+      if (tool === "diagnostics") {
+        return header + `<p class="screen-prompt">Recent logs. Click the entry that explains this ticket.</p>
+          <ol class="log-list">${game.lines.map((line, i) => {
+            const minute = engine.state.time - (game.lines.length - i) * 3;
+            return `<li><button type="button" class="log-line ${game.wrong.includes(i) ? "wrong" : ""}" data-act="pick" data-tool="diagnostics" data-index="${i}" ${game.wrong.includes(i) ? "disabled" : ""}>
+              <time>${engine.formatTime(minute)}</time> ${escape(line)}</button></li>`;
+          }).join("")}</ol>`;
+      }
+      if (tool === "records") {
+        return header + `<p class="screen-prompt">Pull the file that belongs to this ticket's requester.</p>
+          <div class="file-drawer">${game.rows.map((row, i) => `
+            <button type="button" class="file-tab ${game.wrong.includes(i) ? "wrong" : ""}" data-act="pick" data-tool="records" data-index="${i}" ${game.wrong.includes(i) ? "disabled" : ""}>
+              <span>📁</span>${escape(row)}</button>`).join("")}</div>`;
+      }
+      const data = item.minigames?.verify;
+      if (!data) {
+        return header + `<p class="screen-prompt">Run the directory, MFA and manager checks for ${escape(item.requester)}.</p>
+          <button type="button" class="screen-button primary" data-act="scan" data-tool="verify">Run identity check</button>`;
+      }
+      const [claimLabel, recordLabel] = data.labels || ["Caller says", "Directory"];
+      const flagged = game.flags.length;
+      return header + `<p class="screen-prompt">Flag every detail that does not match. If everything checks out, submit with no flags.</p>
+        <table class="verify-table"><thead><tr><th></th><th>${escape(claimLabel)}</th><th>${escape(recordLabel)}</th><th></th></tr></thead><tbody>
+        ${data.rows.map((row, i) => `<tr class="${game.flags.includes(i) ? "flagged" : ""}">
+          <th>${escape(row.field)}</th><td>${escape(row.claimed)}</td><td>${escape(row.record)}</td>
+          <td><button type="button" class="screen-button small" data-act="flag" data-id="${i}">${game.flags.includes(i) ? "⚑ Flagged" : "Flag"}</button></td></tr>`).join("")}
+        </tbody></table>
+        <button type="button" class="screen-button primary" data-act="submit-verify">${flagged ? `Submit ${flagged} flag${flagged > 1 ? "s" : ""}` : "Submit: everything matches"}</button>`;
+    }
+
+    pick(button) {
+      const item = engine.selectedCase();
+      const tool = button.dataset.tool;
+      const index = Number(button.dataset.index);
+      const game = this.gameFor(item, tool);
+      if (index !== game.answer) {
+        game.misses += 1;
+        game.wrong.push(index);
+        this.toast("Not that one. +1 minute.", "bad");
+        this.render();
+        return;
+      }
+      this.finishTool(tool, game.misses ? game.misses : -2, game.misses ? `Found it after ${game.misses} miss${game.misses > 1 ? "es" : ""}.` : "Found it first try.");
+    }
+
+    flag(id) {
+      const game = this.gameFor(engine.selectedCase(), "verify");
+      const index = Number(id);
+      game.flags = game.flags.includes(index) ? game.flags.filter((f) => f !== index) : [...game.flags, index];
+      this.render();
+    }
+
+    submitVerify() {
+      const item = engine.selectedCase();
+      const game = this.gameFor(item, "verify");
+      const rows = item.minigames.verify.rows;
+      const errors = rows.filter((row, i) => (row.claimed !== row.record) !== game.flags.includes(i)).length;
+      const mismatches = rows.filter((row) => row.claimed !== row.record).length;
+      const clean = mismatches ? "Every mismatch caught." : "Correct, everything checks out.";
+      this.finishTool("verify", errors ? errors : -2, errors ? `${errors} detail${errors > 1 ? "s" : ""} misjudged.` : clean);
+    }
+
+    finishTool(tool, delta, message) {
+      const item = engine.selectedCase();
+      const cost = engine.investigationActions.find((entry) => entry.id === tool).cost;
+      const spent = Math.max(1, cost + delta);
+      engine.reveal(item, tool, delta);
+      const diff = spent - cost;
+      this.toast(`${message} ${spent}m spent${diff ? ` (${diff > 0 ? "+" : ""}${diff}m)` : ""}. Evidence pinned to the board.`, diff > 0 ? "bad" : "good");
+    }
+
+    // ---- phone ----
+    startCall() {
+      const item = engine.selectedCase();
+      if (!engine.workable(item) || this.mode === "call" || modalOpen()) return;
+      const known = item.revealed.includes("question");
+      this.setMode("call");
+      const call = ref("call");
+      call.hidden = false;
+      ref("call-who").textContent = `☎ Call with ${item.requester} · your notes`;
+      const line = ref("call-line");
+      line.textContent = known ? "" : "Ringing…";
+      clearInterval(this.typer);
+      clearTimeout(this.ring);
+      this.ring = setTimeout(() => {
+        if (!known) {
+          engine.reveal(item, "question");
+          this.toast("Follow-up answer pinned to the board.", "good");
+        }
+        const text = item.reveals.question.text;
+        let shown = 0;
+        this.typer = setInterval(() => {
+          shown += 2;
+          line.textContent = text.slice(0, shown);
+          if (shown >= text.length) clearInterval(this.typer);
+        }, 18);
+      }, known ? 0 : 750);
+    }
+
+    endCall() {
+      if (this.mode === "call") this.setMode("desk");
+    }
+
+    // ---- evidence board ----
+    seen(item) {
+      if (!this.seenCards[item.id]) this.seenCards[item.id] = new Set();
+      return this.seenCards[item.id];
+    }
+
+    cardsFor(item) {
+      const cards = item.evidence.map((entry, i) => ({ key: "initial-" + i, ...entry, initial: true }));
+      for (const action of engine.investigationActions) {
+        if (item.revealed.includes(action.id)) cards.push({ key: action.id, ...item.reveals[action.id] });
+        else cards.push({ key: action.id, missing: action });
+      }
+      return cards;
+    }
+
+    renderBoard() {
+      const entering = this.boardEntering;
+      this.boardEntering = false;
+      const item = engine.selectedCase();
+      this.tweens.killTweensOf(this.boardItems.list);
+      this.boardItems.removeAll(true);
+      if (!item) {
+        this.boardItems.add(this.add.text(480, 360, "No ticket selected.\nPick one up from the inbox.", {
+          fontFamily: "sans-serif", fontSize: "22px", color: "#3b2414", align: "center", resolution: 2
+        }).setOrigin(0.5));
+        return;
+      }
+      const seen = this.seen(item);
+      this.cardsFor(item).slice(0, 6).forEach((card, i) => {
+        const x = 128 + (i % 3) * 170;
+        const y = 238 + Math.floor(i / 3) * 222;
+        const tilt = ((hash(item.id + card.key) % 7) - 3) * 0.9;
+        const fresh = !card.missing && !seen.has(card.key);
+        const node = card.missing ? this.missingCard(card) : this.evidenceCard(card);
+        node.setPosition(x, y).setAngle(card.missing ? 0 : tilt);
+        this.boardItems.add(node);
+        if (!card.missing) {
+          seen.add(card.key);
+          if (fresh || entering) {
+            node.setAlpha(0).setY(y - 40);
+            this.tweens.add({ targets: node, alpha: 1, y, duration: 320, delay: (fresh ? 120 : 0) + i * 60, ease: "Back.easeOut" });
+          }
+        }
+      });
+      this.decisionCards(item, entering);
+      ref("badge").hidden = true;
+    }
+
+    evidenceCard(card) {
+      const texture = card.initial ? "card-blank" : card.tone === "risk" ? "card-risk" : card.tone === "good" ? "card-good" : "card-info";
+      const pin = card.initial ? "white" : card.tone === "risk" ? "red" : card.tone === "good" ? "green" : "blue";
+      const node = this.add.container(0, 0);
+      const paper = this.add.image(0, 0, texture).setDisplaySize(150, 202);
+      const title = this.add.text(-62, -82, card.initial ? "Initial report" : card.source, {
+        fontFamily: "sans-serif", fontSize: "12px", fontStyle: "bold", color: "#1d2733", wordWrap: { width: 104 }, resolution: 2
+      });
+      const body = this.add.text(-62, -50, card.text, {
+        fontFamily: "sans-serif", fontSize: "11px", color: "#25313d", wordWrap: { width: 124 }, lineSpacing: 1, resolution: 2
+      });
+      const pinSprite = this.add.image(0, -96, "pushpins", pinFrame[pin]).setScale(1.2);
+      node.add([paper, title, body, pinSprite]);
+      node.setSize(150, 202).setInteractive({ useHandCursor: true });
+      node.on("pointerover", () => {
+        this.boardItems.bringToTop(node);
+        this.tweens.add({ targets: node, scale: 1.55, angle: 0, duration: 140 });
+      });
+      node.on("pointerout", () => this.tweens.add({ targets: node, scale: 1, duration: 140 }));
+      return node;
+    }
+
+    missingCard(card) {
+      const node = this.add.container(0, 0);
+      const outline = this.add.graphics();
+      outline.fillStyle(0x3b2414, 0.12).fillRoundedRect(-75, -101, 150, 202, 8);
+      outline.lineStyle(2, 0x3b2414, 0.45).strokeRoundedRect(-75, -101, 150, 202, 8);
+      const label = this.add.text(0, 0, `?\n${card.missing.label}`, {
+        fontFamily: "sans-serif", fontSize: "13px", color: "#3b2414", align: "center", resolution: 2
+      }).setOrigin(0.5).setAlpha(0.75);
+      node.add([outline, label]);
+      node.setSize(150, 202).setInteractive({ useHandCursor: true });
+      node.on("pointerdown", () => {
+        if (card.missing.id === "question") this.startCall();
+        else this.openApp(card.missing.id);
+      });
+      return node;
+    }
+
+    decisionCards(item, entering) {
+      const unlocked = engine.classificationUnlocked(item) || item.status === "resolved";
+      const slots = [
+        { id: "diagnosis", label: "Diagnosis", value: item.diagnosis && engine.labelFor(engine.diagnosisOptions, item.diagnosis), pin: "yellow", y: 196 },
+        { id: "category", label: "Category", value: item.category && engine.labelFor(engine.categoryOptions, item.category), pin: "black", y: 352 }
+      ];
+      this.lastDecision = this.lastDecision || {};
+      for (const slot of slots) {
+        const node = this.add.container(762, slot.y);
+        if (slot.value) {
+          const paper = this.add.image(0, 0, "card-blank").setDisplaySize(130, 250).setAngle(90);
+          const label = this.add.text(0, -34, slot.label.toUpperCase(), { fontFamily: "monospace", fontSize: "12px", color: "#5c6670", resolution: 2 }).setOrigin(0.5);
+          const value = this.add.text(0, 6, slot.value, { fontFamily: "sans-serif", fontSize: "20px", fontStyle: "bold", color: "#1d2733", align: "center", wordWrap: { width: 220 }, resolution: 2 }).setOrigin(0.5);
+          node.add([paper, label, value, this.add.image(0, -58, "pushpins", pinFrame[slot.pin]).setScale(1.2)]);
+        } else {
+          const box = this.add.graphics();
+          box.fillStyle(0x3b2414, 0.12).fillRoundedRect(-125, -65, 250, 130, 8);
+          box.lineStyle(2, 0x3b2414, 0.45).strokeRoundedRect(-125, -65, 250, 130, 8);
+          const text = this.add.text(0, 0, unlocked ? `Set ${slot.label.toLowerCase()}\nfrom the bar below` : `${slot.label}\nGather evidence first`, {
+            fontFamily: "sans-serif", fontSize: "15px", color: "#3b2414", align: "center", resolution: 2
+          }).setOrigin(0.5).setAlpha(0.8);
+          node.add([box, text]);
+        }
+        node.setSize(250, 130).setInteractive({ useHandCursor: true });
+        node.on("pointerdown", () => { this.boardTab = slot.id; this.renderBoardControls(); });
+        this.boardItems.add(node);
+        const key = item.id + slot.id;
+        if (slot.value && (this.lastDecision[key] !== slot.value || entering)) {
+          node.setAlpha(0).setY(slot.y - 30);
+          this.tweens.add({ targets: node, alpha: 1, y: slot.y, duration: 280, ease: "Back.easeOut" });
+        }
+        this.lastDecision[key] = slot.value;
+      }
+
+      if (item.priority) {
+        const stamp = this.add.container(762, 512).setAngle(-9);
+        const ink = this.add.graphics();
+        ink.lineStyle(5, 0xc8312b, 0.9).strokeRoundedRect(-78, -40, 156, 80, 12);
+        const text = this.add.text(0, 2, item.priority, { fontFamily: "monospace", fontSize: "46px", fontStyle: "bold", color: "#c8312b", resolution: 2 }).setOrigin(0.5).setAlpha(0.9);
+        const label = this.add.text(0, -54, "PRIORITY", { fontFamily: "monospace", fontSize: "12px", color: "#3b2414", resolution: 2 }).setOrigin(0.5).setAngle(9);
+        stamp.add([ink, text, label]);
+        this.boardItems.add(stamp);
+        const key = item.id + "priority";
+        if (this.lastDecision[key] !== item.priority) {
+          stamp.setScale(2.2).setAlpha(0);
+          this.tweens.add({ targets: stamp, scale: 1, alpha: 1, duration: 180, ease: "Quad.easeIn" });
+        }
+        this.lastDecision[key] = item.priority;
+      } else {
+        const node = this.add.text(762, 512, unlocked ? "Stamp a priority\nfrom the bar below" : "Priority\nGather evidence first", {
+          fontFamily: "sans-serif", fontSize: "15px", color: "#3b2414", align: "center", resolution: 2
+        }).setOrigin(0.5).setAlpha(0.8);
+        node.setInteractive({ useHandCursor: true }).on("pointerdown", () => { this.boardTab = "priority"; this.renderBoardControls(); });
+        this.boardItems.add(node);
+      }
+    }
+
+    renderBoardControls() {
+      const controls = ref("board-controls");
+      const showing = this.mode === "board";
+      controls.hidden = !showing;
+      ref("next").hidden = showing;
+      if (!showing) return;
+      const item = engine.selectedCase();
+      const locked = !engine.classificationUnlocked(item);
+      const tabs = [["diagnosis", "Diagnosis"], ["category", "Category"], ["priority", "Priority"]];
+      const options = {
+        diagnosis: engine.diagnosisOptions.map((o) => [o.id, o.label, item?.diagnosis === o.id]),
+        category: engine.categoryOptions.map((o) => [o.id, o.label, item?.category === o.id]),
+        priority: engine.priorities.map((p) => [p, p, item?.priority === p])
+      }[this.boardTab];
+      controls.innerHTML = `
+        <div class="board-tabs">${tabs.map(([id, label]) => `<button type="button" class="desk-button ${this.boardTab === id ? "active" : ""}" data-act="tab" data-id="${id}">${label}</button>`).join("")}</div>
+        <div class="board-options">${locked
+          ? `<span class="screen-muted">${item ? "Gather at least one piece of evidence before classifying." : "Pick up a ticket first."}</span>`
+          : options.map(([id, label, on]) => `<button type="button" class="board-chip ${on ? "selected" : ""}" data-act="${this.boardTab}" data-id="${id}">${label}</button>`).join("")}</div>`;
+    }
+
+    // ---- troubleshooting and closing ----
+    routingApp(item) {
+      const header = `<div class="screen-head"><h3>Resolve</h3><span class="screen-muted">Troubleshoot, then route the ticket.</span></div>`;
+      if (!item) return header + `<p class="screen-muted">Select a ticket first.</p>`;
+      if (!engine.workable(item)) return header + `<p class="screen-muted">${item.onHold ? "Ticket is on hold. Resume it first." : `Closed as ${escape(engine.labelFor(engine.resolutionOptions, item.resolution))}.`}</p>`;
+      const unclassified = !item.diagnosis || !item.category || !item.priority;
+      const noSteps = unclassified || !item.troubleshooting.length;
+      const readiness = engine.closeReadinessFor(item);
+      const steps = engine.troubleshootingOptions.map((step) => `
+        <button type="button" class="screen-chip ${item.troubleshooting.includes(step.id) ? "selected" : ""}" data-act="troubleshoot" data-id="${step.id}" ${unclassified ? "disabled" : ""}>
+          ${escape(step.label)} <small>${item.troubleshootingPerformed?.includes(step.id) ? "done" : step.cost + "m"}</small></button>`).join("");
+      const finals = engine.resolutionOptions.map((option) => {
+        const hint = engine.finalActionHintFor(item, option, noSteps);
+        const res = option.resource ? engine.state.resources[option.resource] : null;
+        return `<button type="button" class="screen-final ${hint.tone}" data-act="resolve" data-id="${option.id}" title="${escape(hint.text)}" ${noSteps || engine.resourceExhausted(option) ? "disabled" : ""}>
+          <strong>${escape(option.label)}</strong><small>${option.cost}m${res ? ` · ${res.remaining} left` : ""}</small></button>`;
+      }).join("");
+      return header + `
+        <div class="screen-readiness ${readiness.tone}"><b>${readiness.label}</b> ${escape(readiness.summary)}</div>
+        <h4>Troubleshooting ${unclassified ? '<span class="screen-muted">· classify on the evidence board first</span>' : ""}</h4>
+        <div class="screen-chips">${steps}</div>
+        <h4>Final action ${noSteps && !unclassified ? '<span class="screen-muted">· pick a troubleshooting step first</span>' : ""}</h4>
+        <div class="screen-finals">${finals}</div>`;
+    }
+
+    fileToOutbox() {
+      const [x, y, w, h] = hotspots.find((spot) => spot.id === "outbox").rect;
+      this.setMode("desk");
+      this.paper.setVisible(true).setPosition(480, 280).setDisplaySize(120, 160).setAlpha(1).setAngle(0);
+      this.tweens.add({
+        targets: this.paper, x: x + w / 2, y: y + h / 2, displayWidth: 46, displayHeight: 62, angle: 80,
+        duration: 650, ease: "Cubic.easeIn",
+        onComplete: () => this.paper.setVisible(false)
+      });
+      this.app = engine.workable(engine.selectedCase()) ? "ticket" : "queue";
+    }
+  };
+}
