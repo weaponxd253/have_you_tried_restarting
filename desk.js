@@ -60,6 +60,21 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
   const pinFrame = { red: 0, green: 1, blue: 2, yellow: 3, white: 4, black: 5 };
   const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const hash = (text) => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  // Seeded Fisher-Yates shuffle: the same case always gets the same order.
+  const shuffle = (list, seed) => {
+    let state = seed || 1;
+    const next = () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(next() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  };
   const modalOpen = () => Boolean(document.querySelector(".modal-backdrop:not(.hidden)"));
 
   // ---- DOM layer: HUD strips, the monitor's screen, the phone call box and board controls ----
@@ -80,9 +95,13 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       <button type="button" class="desk-button subtle" data-act="classic" title="Open the full workstation interface">Classic view</button>
     </header>
     <section class="desk-screen" data-ref="screen" aria-label="Workstation monitor"></section>
-    <section class="desk-call ui-frame" data-ref="call" hidden aria-live="polite">
-      <div class="desk-call-head"><span data-ref="call-who"></span><button type="button" class="desk-button" data-act="hangup">Hang up</button></div>
-      <p data-ref="call-line"></p>
+    <section class="desk-call ui-frame" data-ref="call" hidden>
+      <div class="desk-call-face" data-ref="call-face"></div>
+      <div class="desk-call-main">
+        <div class="desk-call-head"><span data-ref="call-who"></span><button type="button" class="desk-button" data-act="hangup">Hang up <kbd>Esc</kbd></button></div>
+        <p data-ref="call-line" aria-live="polite"></p>
+        <div class="desk-call-choices" data-ref="call-choices"></div>
+      </div>
     </section>
     <footer class="desk-hud desk-hud-bottom">
       <div class="desk-next" data-ref="next">
@@ -231,6 +250,7 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       if (key === "escape") this.back();
       else if (key === "m") this.openApp(this.app);
       else if (key === "c") this.startCall();
+      else if (this.mode === "call" && /^[1-3]$/.test(key)) ui.querySelectorAll('[data-act="ask"]:not(:disabled)')[Number(key) - 1]?.click();
       else if (key === "b") this.setMode(this.mode === "board" ? "desk" : "board");
       else return;
       event.preventDefault();
@@ -247,6 +267,7 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       if (act === "phone") this.startCall();
       if (act === "board") this.setMode(this.mode === "board" ? "desk" : "board");
       if (act === "hangup") this.endCall();
+      if (act === "ask") this.ask(Number(id));
       if (act === "app") this.openApp(id);
       if (act === "select") { engine.selectTicket(id); this.openApp("ticket"); }
       if (act === "wait") engine.waitForWork();
@@ -457,6 +478,11 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
         return { answer: at, rows, misses: 0, wrong: [] };
       }
       if (tool === "verify") return { flags: [] };
+      if (tool === "question") {
+        const count = item.minigames?.call?.questions.length || 0;
+        const order = shuffle([...Array(count).keys()], hash(item.id + ":call"));
+        return { order, asked: [], misses: 0 };
+      }
       return {};
     }
 
@@ -542,31 +568,85 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
     }
 
     // ---- phone ----
+    // A short conversation: the requester opens, you pick a question, and only one question
+    // gets the useful answer. A first-try hit saves 2 minutes, each wasted question adds 1.
     startCall() {
       const item = engine.selectedCase();
       if (!engine.workable(item) || this.mode === "call" || modalOpen()) return;
-      const known = item.revealed.includes("question");
+      const data = item.minigames?.call;
       this.setMode("call");
-      const call = ref("call");
-      call.hidden = false;
-      ref("call-who").textContent = `☎ Call with ${item.requester} · your notes`;
-      const line = ref("call-line");
-      line.textContent = known ? "" : "Ringing…";
-      clearInterval(this.typer);
-      clearTimeout(this.ring);
+      ref("call").hidden = false;
+      ref("call-who").textContent = `☎ ${data?.callee || item.requester} · ${item.department}`;
+      ref("call-choices").innerHTML = "";
+      this.callFace(data, "calm");
+      if (item.revealed.includes("question")) {
+        const useful = data?.questions.find((entry) => entry.useful);
+        this.say(useful ? useful.answer : item.reveals.question.text, useful?.mood || "calm", data);
+        return;
+      }
+      this.say("Ringing…", "calm", data, true);
       this.ring = setTimeout(() => {
-        if (!known) {
-          engine.reveal(item, "question");
-          this.toast("Follow-up answer pinned to the board.", "good");
+        if (!data) {
+          this.finishTool("question", 0, "Follow-up answer recorded.");
+          this.say(item.reveals.question.text, "calm", data);
+          return;
         }
-        const text = item.reveals.question.text;
-        let shown = 0;
-        this.typer = setInterval(() => {
-          shown += 2;
-          line.textContent = text.slice(0, shown);
-          if (shown >= text.length) clearInterval(this.typer);
-        }, 18);
-      }, known ? 0 : 750);
+        this.say(data.opener.text, data.opener.mood, data);
+        this.renderChoices(item);
+      }, 700);
+    }
+
+    callFace(data, mood) {
+      const face = ref("call-face");
+      if (data?.portrait) {
+        face.innerHTML = `<img src="assets/portraits/${data.portrait}-${mood}.png" alt="">`;
+      } else {
+        const name = data?.callee || engine.selectedCase()?.requester || "?";
+        const initials = name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+        face.innerHTML = `<span class="desk-call-initials" data-mood="${mood}">${escape(initials)}</span>`;
+      }
+    }
+
+    say(text, mood, data, instant = false) {
+      const line = ref("call-line");
+      clearInterval(this.typer);
+      this.callFace(data, mood);
+      if (instant) {
+        line.textContent = text;
+        return;
+      }
+      let shown = 0;
+      this.typer = setInterval(() => {
+        shown += 2;
+        line.textContent = text.slice(0, shown);
+        if (shown >= text.length) clearInterval(this.typer);
+      }, 18);
+    }
+
+    renderChoices(item) {
+      const game = this.gameFor(item, "question");
+      const { questions } = item.minigames.call;
+      ref("call-choices").innerHTML = game.order.map((index, n) => `
+        <button type="button" class="desk-call-choice" data-act="ask" data-id="${index}" ${game.asked.includes(index) ? "disabled" : ""}>
+          <kbd>${n + 1}</kbd> ${escape(questions[index].ask)}</button>`).join("");
+    }
+
+    ask(index) {
+      const item = engine.selectedCase();
+      if (!engine.workable(item) || item.revealed.includes("question")) return;
+      const data = item.minigames.call;
+      const game = this.gameFor(item, "question");
+      const question = data.questions[index];
+      game.asked.push(index);
+      this.say(question.answer, question.mood, data);
+      if (!question.useful) {
+        game.misses += 1;
+        this.renderChoices(item);
+        this.toast("That didn't move the case forward. +1 minute.", "bad");
+        return;
+      }
+      ref("call-choices").innerHTML = "";
+      this.finishTool("question", game.misses ? game.misses : -2, game.misses ? `Got there after ${game.misses} wasted question${game.misses > 1 ? "s" : ""}.` : "Right question first time.");
     }
 
     endCall() {

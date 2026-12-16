@@ -174,6 +174,15 @@ const cases = [
       records: { source: "Policy record", text: "Today's rule: executive MFA resets require callback verification and security approval.", tone: "good" }
     },
     minigames: {
+      call: {
+        portrait: "ceo",
+        opener: { text: "This is urgent. The CEO is locked out and the acquisition call starts in ten minutes. Just turn the MFA prompt off.", mood: "stressed" },
+        questions: [
+          { ask: "Can I get your employee ID to verify you?", answer: "It's... just use the executive alias, exec-office@northstar. Can we hurry this up?", mood: "uneasy", useful: true },
+          { ask: "Which device is the CEO using?", answer: "A laptop, obviously. Does that matter? We're out of time.", mood: "stressed" },
+          { ask: "When did the lockout start?", answer: "Twenty minutes ago, and every question you ask makes it worse.", mood: "stressed" }
+        ]
+      },
       verify: {
         rows: [
           { field: "Name", claimed: "Mira Vale", record: "Mira Vale" },
@@ -223,6 +232,15 @@ const cases = [
       records: { source: "Change calendar", text: "Field techs have a rollback package for warehouse devices, but only two dispatches remain today.", tone: "good" }
     },
     minigames: {
+      call: {
+        portrait: "warehouse",
+        opener: { text: "Every scanner on the dock froze after this morning's update. I've got trucks idling out back.", mood: "stressed" },
+        questions: [
+          { ask: "What happens when you reboot one?", answer: "It gets to the login screen, then the inventory app crashes. Same thing on every one I've tried.", mood: "uneasy", useful: true },
+          { ask: "Have you tried a different charging cradle?", answer: "It's not the cradles. All ten went down at the same time.", mood: "stressed" },
+          { ask: "Can you send me a photo of the screen?", answer: "Sure, but it's the same frozen screen on all of them.", mood: "uneasy" }
+        ]
+      },
       verify: {
         labels: ["Ticket says", "Directory"],
         rows: [
@@ -272,6 +290,15 @@ const cases = [
       records: { source: "Runbook", text: "Mass remote access failure is P1 when more than one region is affected.", tone: "good" }
     },
     minigames: {
+      call: {
+        callee: "Affected remote user",
+        opener: { text: "I'm working from home and the VPN keeps kicking me back to the sign-in page.", mood: "stressed" },
+        questions: [
+          { ask: "Can you reach normal websites while it fails?", answer: "Yes, the internet's fine. It's only the VPN sign-in that loops.", mood: "calm", useful: true },
+          { ask: "Have you restarted your router?", answer: "Twice. It didn't change anything.", mood: "stressed" },
+          { ask: "Which internet provider do you use?", answer: "Fibrelink, I think. A coworker on a different provider has the same problem.", mood: "uneasy" }
+        ]
+      },
       verify: {
         labels: ["Alert says", "Monitoring registry"],
         rows: [
@@ -321,6 +348,14 @@ const cases = [
       records: { source: "Data policy", text: "Payroll data is restricted. No counter approvals and no personal devices.", tone: "good" }
     },
     minigames: {
+      call: {
+        opener: { text: "My manager asked me to grab one payroll export before the board meeting ends.", mood: "calm" },
+        questions: [
+          { ask: "Who owns the report you need?", answer: "Um... I'm not sure who owns it. I only need the one file.", mood: "uneasy", useful: true },
+          { ask: "Which share is it on?", answer: "The restricted finance one. Payroll something.", mood: "calm" },
+          { ask: "How long will you need access?", answer: "Just today. It's one file, really.", mood: "calm" }
+        ]
+      },
       verify: {
         labels: ["Requester says", "Directory"],
         rows: [
@@ -371,6 +406,14 @@ const cases = [
       records: { source: "Room history", text: "Same matrix failed twice this quarter. Field tech replacement stock is nearby.", tone: "good" }
     },
     minigames: {
+      call: {
+        opener: { text: "Customer demo in 25 minutes and the boardroom screen says no signal.", mood: "stressed" },
+        questions: [
+          { ask: "What happens when you use the room tablet?", answer: "The volume changes, but it won't switch inputs at all.", mood: "uneasy", useful: true },
+          { ask: "Have you tried another HDMI cable?", answer: "Two laptops, two cables. Same result every time.", mood: "stressed" },
+          { ask: "Is the display switched on?", answer: "Yes, it's on. It's showing the no-signal screen.", mood: "stressed" }
+        ]
+      },
       verify: {
         labels: ["Chat says", "Directory"],
         rows: [
@@ -420,6 +463,15 @@ const cases = [
       records: { source: "Security runbook", text: "Payment-system laptops with suspected malware require immediate containment.", tone: "good" }
     },
     minigames: {
+      call: {
+        portrait: "accountant",
+        opener: { text: "I opened an invoice from a new vendor and now there are popups everywhere, plus an antivirus warning I don't recognize.", mood: "stressed" },
+        questions: [
+          { ask: "What kind of file was the invoice?", answer: "A zip file with a password, from someone outside the company. I typed in the password from the email.", mood: "uneasy", useful: true },
+          { ask: "Have you tried closing the browser?", answer: "They come back as soon as I open it again.", mood: "stressed" },
+          { ask: "Did you click anything on the warning?", answer: "I don't think so. I closed it right away.", mood: "uneasy" }
+        ]
+      },
       verify: {
         rows: [
           { field: "Name", claimed: "Leah Ortiz", record: "Leah Ortiz" },
@@ -468,6 +520,14 @@ const cases = [
       records: { source: "Prior ticket", text: "A delegate had an MFA fatigue report yesterday and has not changed their password.", tone: "risk" }
     },
     minigames: {
+      call: {
+        opener: { text: "Customer emails are vanishing from the support mailbox a few minutes after they arrive.", mood: "stressed" },
+        questions: [
+          { ask: "Can you find the missing messages anywhere?", answer: "They're not in deleted items. A customer forwarded one back to us, and it mentioned a refund.", mood: "uneasy", useful: true },
+          { ask: "Is the mailbox full?", answer: "No, we're well under the limit.", mood: "calm" },
+          { ask: "Did anyone change the mailbox settings?", answer: "Not that I know of. Nobody on my team has.", mood: "uneasy" }
+        ]
+      },
       verify: {
         labels: ["Portal request", "Directory"],
         rows: [
@@ -517,6 +577,15 @@ const cases = [
       records: { source: "Asset record", text: "Spare ENG-LAP-118 can be issued if custody is transferred before handoff.", tone: "good" }
     },
     minigames: {
+      call: {
+        portrait: "hr",
+        opener: { text: "Our new engineer starts in an hour and their laptop is still imaging. Can you just hand over any spare?", mood: "stressed" },
+        questions: [
+          { ask: "What does the new hire need on day one?", answer: "Email, single sign-on and the engineering docs. Nothing fancy, no admin rights.", mood: "calm", useful: true },
+          { ask: "Can the start date move?", answer: "Not a chance. Their whole first day is booked.", mood: "stressed" },
+          { ask: "Who approved the hire?", answer: "Their manager, weeks ago. It's all on the onboarding roster.", mood: "calm" }
+        ]
+      },
       verify: {
         labels: ["Ticket says", "Directory"],
         rows: [
@@ -1861,6 +1930,22 @@ function makeFollowUpCase(caseItem, good, minute) {
       records: { source: "Case review", text: "The missing piece is a clear note trail and owner handoff.", tone: "good" }
     },
     minigames: {
+      call: {
+        opener: {
+          text: good ? "Calling back about the earlier ticket. What do you need from me?" : "This is about the earlier ticket. It's still causing problems for us.",
+          mood: good ? "calm" : "stressed"
+        },
+        questions: [
+          {
+            ask: "Is the issue still affecting your team?",
+            answer: good ? "No, it's been stable since the fix. Thanks for checking." : "Yes. We're still working around it, and it's costing us time.",
+            mood: good ? "calm" : "stressed",
+            useful: true
+          },
+          { ask: "Can you resend the original ticket?", answer: "It's linked to this one. You should already have it.", mood: "calm" },
+          { ask: "Who else should I loop in?", answer: "Same team as before. Nothing new there.", mood: "calm" }
+        ]
+      },
       verify: {
         labels: ["Follow-up says", "Original ticket"],
         rows: [
