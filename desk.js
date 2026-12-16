@@ -250,7 +250,7 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       if (key === "escape") this.back();
       else if (key === "m") this.openApp(this.app);
       else if (key === "c") this.startCall();
-      else if (this.mode === "call" && /^[1-3]$/.test(key)) ui.querySelectorAll('[data-act="ask"]:not(:disabled)')[Number(key) - 1]?.click();
+      else if (this.mode === "call" && /^[1-3]$/.test(key)) ui.querySelectorAll('[data-act="ask"]')[Number(key) - 1]?.click();
       else if (key === "b") this.setMode(this.mode === "board" ? "desk" : "board");
       else return;
       event.preventDefault();
