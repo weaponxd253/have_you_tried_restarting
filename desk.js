@@ -489,13 +489,15 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
         return header + `<p class="screen-prompt">Run the directory, MFA and manager checks for ${escape(item.requester)}.</p>
           <button type="button" class="screen-button primary" data-act="scan" data-tool="verify">Run identity check</button>`;
       }
-      return header + `<p class="screen-prompt">Flag every detail where the caller's claim does not match the directory, then submit.</p>
-        <table class="verify-table"><thead><tr><th></th><th>Caller says</th><th>Directory</th><th></th></tr></thead><tbody>
+      const [claimLabel, recordLabel] = data.labels || ["Caller says", "Directory"];
+      const flagged = game.flags.length;
+      return header + `<p class="screen-prompt">Flag every detail that does not match. If everything checks out, submit with no flags.</p>
+        <table class="verify-table"><thead><tr><th></th><th>${escape(claimLabel)}</th><th>${escape(recordLabel)}</th><th></th></tr></thead><tbody>
         ${data.rows.map((row, i) => `<tr class="${game.flags.includes(i) ? "flagged" : ""}">
           <th>${escape(row.field)}</th><td>${escape(row.claimed)}</td><td>${escape(row.record)}</td>
           <td><button type="button" class="screen-button small" data-act="flag" data-id="${i}">${game.flags.includes(i) ? "⚑ Flagged" : "Flag"}</button></td></tr>`).join("")}
         </tbody></table>
-        <button type="button" class="screen-button primary" data-act="submit-verify">Submit check</button>`;
+        <button type="button" class="screen-button primary" data-act="submit-verify">${flagged ? `Submit ${flagged} flag${flagged > 1 ? "s" : ""}` : "Submit: everything matches"}</button>`;
     }
 
     pick(button) {
@@ -525,7 +527,9 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       const game = this.gameFor(item, "verify");
       const rows = item.minigames.verify.rows;
       const errors = rows.filter((row, i) => (row.claimed !== row.record) !== game.flags.includes(i)).length;
-      this.finishTool("verify", errors ? errors : -2, errors ? `${errors} detail${errors > 1 ? "s" : ""} misjudged.` : "Every mismatch caught.");
+      const mismatches = rows.filter((row) => row.claimed !== row.record).length;
+      const clean = mismatches ? "Every mismatch caught." : "Correct, everything checks out.";
+      this.finishTool("verify", errors ? errors : -2, errors ? `${errors} detail${errors > 1 ? "s" : ""} misjudged.` : clean);
     }
 
     finishTool(tool, delta, message) {

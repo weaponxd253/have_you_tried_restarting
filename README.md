@@ -48,7 +48,7 @@ Working a ticket happens at a close-up of the desk (`desk.js`), a second Phaser 
 - **Notepad** (B) opens the evidence board: evidence cards are pinned as they are found (red pin risk, green good, blue neutral, white the initial report), and diagnosis, category and priority are set from the bar below the board.
 - **Inbox tray** opens the queue; **outbox tray** opens Resolve, and a closed ticket is filed into it.
 
-Mini-games change only the time an action costs: a clean first attempt saves 2 minutes and each mistake adds 1. They never change what is revealed. A case can describe its identity check in `minigames.verify` (see the CEO MFA case); cases without one use a plain check. **Classic view** in the desk header opens the original workstation interface, which drives the same engine.
+Mini-games change only the time an action costs: a clean first attempt saves 2 minutes and each mistake adds 1. They never change what is revealed. Each case describes its identity check in `minigames.verify`: the rows of what the requester claims against what the records say, and optional column labels. Mismatches appear only where the case's directory check really finds a problem (the CEO MFA call and the payroll walk-up); everywhere else the right answer is to submit with no flags. Follow-up tickets get a check against their original ticket, and a case without data falls back to a plain check. **Classic view** in the desk header opens the original workstation interface, which drives the same engine.
 
 `engine.js` owns the shift state and publishes updates used by both `department.js` and the workstation in `script.js`. Walking does not advance the clock. Ticket actions and waiting still spend shift time.
 

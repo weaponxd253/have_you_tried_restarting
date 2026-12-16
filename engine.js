@@ -222,6 +222,17 @@ const cases = [
       diagnostics: { source: "Device logs", text: "Inventory client version 7.4.2 crashes on the WH-B device group only.", tone: "risk" },
       records: { source: "Change calendar", text: "Field techs have a rollback package for warehouse devices, but only two dispatches remain today.", tone: "good" }
     },
+    minigames: {
+      verify: {
+        labels: ["Ticket says", "Directory"],
+        rows: [
+          { field: "Requester", claimed: "Nolan Reed", record: "Nolan Reed" },
+          { field: "Department", claimed: "Shipping", record: "Shipping" },
+          { field: "Role", claimed: "Shipping lead on duty", record: "Shipping lead on duty" },
+          { field: "Submitted from", claimed: "Managed floor terminal WH-B", record: "Managed floor terminal WH-B" }
+        ]
+      }
+    },
     correctPriority: "P1",
     correctDiagnosis: "app_update_failure",
     correctCategory: "apps",
@@ -259,6 +270,17 @@ const cases = [
       question: { source: "Caller sample", text: "Affected users can reach the internet but get looped back to sign-in.", tone: "risk" },
       diagnostics: { source: "Service status", text: "Identity provider token signing latency is degraded. VPN appliances are healthy.", tone: "risk" },
       records: { source: "Runbook", text: "Mass remote access failure is P1 when more than one region is affected.", tone: "good" }
+    },
+    minigames: {
+      verify: {
+        labels: ["Alert says", "Monitoring registry"],
+        rows: [
+          { field: "Alert source", claimed: "Edge monitor", record: "Edge monitor" },
+          { field: "Monitor status", claimed: "Trusted", record: "Trusted" },
+          { field: "Sender", claimed: "edge-monitor service account", record: "edge-monitor service account" },
+          { field: "Regions affected", claimed: "3 regions, matches user calls", record: "3 regions, matches user calls" }
+        ]
+      }
     },
     correctPriority: "P1",
     correctDiagnosis: "identity_outage",
@@ -298,6 +320,18 @@ const cases = [
       diagnostics: { source: "Access logs", text: "The temp account has never accessed payroll systems before.", tone: "risk" },
       records: { source: "Data policy", text: "Payroll data is restricted. No counter approvals and no personal devices.", tone: "good" }
     },
+    minigames: {
+      verify: {
+        labels: ["Requester says", "Directory"],
+        rows: [
+          { field: "Name", claimed: "Jules Tan", record: "Jules Tan" },
+          { field: "Account", claimed: "jtan-temp", record: "jtan-temp" },
+          { field: "Manager status", claimed: "In a board meeting", record: "On PTO today" },
+          { field: "Approval", claimed: "Manager asked verbally", record: "Approver-group ticket required" },
+          { field: "Device", claimed: "Personal laptop", record: "Managed device required" }
+        ]
+      }
+    },
     correctPriority: "P3",
     correctDiagnosis: "unauthorized_access",
     correctCategory: "access",
@@ -335,6 +369,17 @@ const cases = [
       question: { source: "Follow-up", text: "The room tablet can change volume but cannot switch input.", tone: "risk" },
       diagnostics: { source: "AV controller", text: "Controller is online, but HDMI matrix port 3 is faulted.", tone: "risk" },
       records: { source: "Room history", text: "Same matrix failed twice this quarter. Field tech replacement stock is nearby.", tone: "good" }
+    },
+    minigames: {
+      verify: {
+        labels: ["Chat says", "Directory"],
+        rows: [
+          { field: "Name", claimed: "Ari Gomez", record: "Ari Gomez" },
+          { field: "Title", claimed: "Sales director", record: "Sales director" },
+          { field: "Account", claimed: "agomez", record: "agomez" },
+          { field: "Room booking", claimed: "Boardroom 4A", record: "Boardroom 4A" }
+        ]
+      }
     },
     correctPriority: "P2",
     correctDiagnosis: "av_hardware",
@@ -374,6 +419,16 @@ const cases = [
       diagnostics: { source: "Endpoint alert", text: "EDR flags a suspicious PowerShell child process from the unzip folder.", tone: "risk" },
       records: { source: "Security runbook", text: "Payment-system laptops with suspected malware require immediate containment.", tone: "good" }
     },
+    minigames: {
+      verify: {
+        rows: [
+          { field: "Name", claimed: "Leah Ortiz", record: "Leah Ortiz" },
+          { field: "Department", claimed: "Accounts Payable", record: "Accounts Payable" },
+          { field: "Callback number", claimed: "•••-•••-0388", record: "•••-•••-0388" },
+          { field: "Assigned laptop", claimed: "AP-LAP-184", record: "AP-LAP-184" }
+        ]
+      }
+    },
     correctPriority: "P1",
     correctDiagnosis: "endpoint_malware",
     correctCategory: "security",
@@ -412,6 +467,17 @@ const cases = [
       diagnostics: { source: "Mailbox audit", text: "A new inbox rule forwards refund emails to an external address, then hides them.", tone: "risk" },
       records: { source: "Prior ticket", text: "A delegate had an MFA fatigue report yesterday and has not changed their password.", tone: "risk" }
     },
+    minigames: {
+      verify: {
+        labels: ["Portal request", "Directory"],
+        rows: [
+          { field: "Requester", claimed: "Priya Shah", record: "Priya Shah" },
+          { field: "Role", claimed: "Mailbox owner", record: "Mailbox owner" },
+          { field: "Mailbox", claimed: "support@", record: "support@" },
+          { field: "Submitted via", claimed: "Service portal", record: "Service portal" }
+        ]
+      }
+    },
     correctPriority: "P1",
     correctDiagnosis: "mailbox_compromise",
     correctCategory: "security",
@@ -449,6 +515,17 @@ const cases = [
       question: { source: "Follow-up", text: "The new hire needs email, SSO, and engineering docs, not admin rights.", tone: "good" },
       diagnostics: { source: "Imaging status", text: "ENG-LAP-302 will finish in 70 minutes. A clean spare is ready in the depot.", tone: "good" },
       records: { source: "Asset record", text: "Spare ENG-LAP-118 can be issued if custody is transferred before handoff.", tone: "good" }
+    },
+    minigames: {
+      verify: {
+        labels: ["Ticket says", "Directory"],
+        rows: [
+          { field: "Requester", claimed: "Evan Brooks", record: "Evan Brooks" },
+          { field: "Department", claimed: "People Ops", record: "People Ops" },
+          { field: "Onboarding roster", claimed: "Assigned today", record: "Assigned today" },
+          { field: "Laptop for new hire", claimed: "ENG-LAP-302", record: "ENG-LAP-302" }
+        ]
+      }
     },
     correctPriority: "P3",
     correctDiagnosis: "asset_custody",
@@ -1782,6 +1859,16 @@ function makeFollowUpCase(caseItem, good, minute) {
       question: { source: "User check", text: good ? "The affected team confirms service is stable." : "The affected team reports the issue is still creating work.", tone: good ? "good" : "risk" },
       diagnostics: { source: "Health check", text: good ? "No new matching alerts are active." : `${correctiveOwner} still needs the remaining risk routed.`, tone: good ? "good" : "risk" },
       records: { source: "Case review", text: "The missing piece is a clear note trail and owner handoff.", tone: "good" }
+    },
+    minigames: {
+      verify: {
+        labels: ["Follow-up says", "Original ticket"],
+        rows: [
+          { field: "Linked ticket", claimed: caseItem.title, record: caseItem.title },
+          { field: "Original requester", claimed: caseItem.requester, record: caseItem.requester },
+          { field: "Department", claimed: caseItem.department, record: caseItem.department }
+        ]
+      }
     },
     correctPriority: good ? "P4" : (caseItem.securityRisk ? "P2" : "P3"),
     correctDiagnosis: caseItem.correctDiagnosis,
