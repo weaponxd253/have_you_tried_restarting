@@ -60,9 +60,24 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
   const pinFrame = { red: 0, green: 1, blue: 2, yellow: 3, white: 4, black: 5 };
   const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const hash = (text) => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  // Seeded Fisher-Yates shuffle: the same case always gets the same order.
+  const shuffle = (list, seed) => {
+    let state = seed || 1;
+    const next = () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(next() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  };
   const modalOpen = () => Boolean(document.querySelector(".modal-backdrop:not(.hidden)"));
 
-  // ---- DOM layer: HUD strips, the monitor's screen, the phone call box and board controls ----
+  // ---- DOM layer: HUD strips, the monitor's screen, the phone call box, board picker and help ----
   const ui = document.createElement("div");
   ui.className = "desk-ui";
   ui.hidden = true;
@@ -73,23 +88,45 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
         <strong data-ref="title">No ticket selected</strong>
         <span data-ref="meta">Open the inbox to pick up work.</span>
       </div>
+      <ol class="desk-steps" data-ref="steps" aria-label="Ticket steps" hidden></ol>
       <div class="desk-status">
         <span class="desk-clock" data-ref="clock"></span>
         <span class="sla-chip hidden" data-ref="sla"></span>
       </div>
-      <button type="button" class="desk-button subtle" data-act="classic" title="Open the full workstation interface">Classic view</button>
+      <div class="desk-menu">
+        <button type="button" class="desk-button subtle" data-act="menu" aria-haspopup="true" aria-expanded="false" title="Menu">☰</button>
+        <div class="desk-menu-list" data-ref="menu" hidden>
+          <button type="button" data-act="help">How to play <kbd>H</kbd></button>
+          <button type="button" data-act="classic">Classic view</button>
+        </div>
+      </div>
     </header>
     <section class="desk-screen" data-ref="screen" aria-label="Workstation monitor"></section>
-    <section class="desk-call ui-frame" data-ref="call" hidden aria-live="polite">
-      <div class="desk-call-head"><span data-ref="call-who"></span><button type="button" class="desk-button" data-act="hangup">Hang up</button></div>
-      <p data-ref="call-line"></p>
+    <section class="desk-call ui-frame" data-ref="call" hidden>
+      <div class="desk-call-face" data-ref="call-face"></div>
+      <div class="desk-call-main">
+        <div class="desk-call-head"><span data-ref="call-who"></span><button type="button" class="desk-button" data-act="hangup">Hang up <kbd>Esc</kbd></button></div>
+        <p data-ref="call-line" aria-live="polite"></p>
+        <div class="desk-call-choices" data-ref="call-choices"></div>
+      </div>
+    </section>
+    <section class="desk-picker" data-ref="picker" hidden aria-live="polite"></section>
+    <section class="desk-help ui-frame" data-ref="help" hidden role="dialog" aria-label="How to play">
+      <div class="desk-help-head"><h2>How to play</h2><button type="button" class="desk-button" data-act="help-close">Got it <kbd>Esc</kbd></button></div>
+      <p>Each ticket has four steps. The tracker at the top shows where you are; click a step to jump to it.</p>
+      <ol>
+        <li><b>Gather</b>: use the monitor tools (<kbd>M</kbd>) and the phone (<kbd>C</kbd>) to collect evidence. Every action costs shift minutes.</li>
+        <li><b>Diagnose</b>: on the evidence board (<kbd>B</kbd>), pick the cause, the team that owns it, and how urgent it is.</li>
+        <li><b>Fix</b>: choose the troubleshooting step that addresses the cause.</li>
+        <li><b>Close</b>: fix it yourself, hand it off, refuse it, or watch it.</li>
+      </ol>
+      <p>Mini-games: getting it right first time saves 2 minutes; each mistake costs 1. Pins on the board: <span class="pin red">red</span> risk, <span class="pin green">green</span> reassuring, <span class="pin blue">blue</span> neutral, <span class="pin white">white</span> first report.</p>
+      <p>Keys: <kbd>M</kbd> monitor · <kbd>C</kbd> call · <kbd>B</kbd> board · <kbd>1</kbd>–<kbd>6</kbd> pick an option · <kbd>H</kbd> help · <kbd>Esc</kbd> back.</p>
     </section>
     <footer class="desk-hud desk-hud-bottom">
       <div class="desk-next" data-ref="next">
-        <span class="desk-stage" data-ref="stage"></span>
         <div><strong data-ref="next-title"></strong><span data-ref="next-hint"></span></div>
       </div>
-      <div class="desk-board-controls" data-ref="board-controls" hidden></div>
       <div class="desk-keys">
         <button type="button" class="desk-button" data-act="monitor"><kbd>M</kbd> Monitor</button>
         <button type="button" class="desk-button" data-act="phone"><kbd>C</kbd> Call</button>
@@ -123,7 +160,6 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       this.app = "ticket";
       this.games = {};
       this.seenCards = {};
-      this.boardTab = "diagnosis";
       this.cameras.main.setBackgroundColor("#0b111a");
       this.add.image(0, ART_TOP, "desk-view").setOrigin(0).setDisplaySize(VIEW_W, ART_H * artScale);
 
@@ -138,8 +174,18 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
         spot.zone = this.add.zone(x, y, w, h).setOrigin(0).setInteractive({ useHandCursor: true });
         spot.zone.on("pointerover", () => { this.hovered = spot; this.drawFocus(); });
         spot.zone.on("pointerout", () => { if (this.hovered === spot) this.hovered = null; this.drawFocus(); });
-        spot.zone.on("pointerdown", () => this.useHotspot(spot.id));
+        spot.zone.on("pointerdown", (pointer) => { if (this.onCanvas(pointer)) this.useHotspot(spot.id); });
       }
+
+      // Permanent labels so every desk object says what it is for, not only on hover.
+      const plaque = { fontFamily: "monospace", fontSize: "13px", color: "#dff4ff", backgroundColor: "#0f1925dd", padding: { x: 6, y: 3 }, resolution: 2 };
+      this.labels = [
+        [480, 418, "Monitor · M"],
+        [116, 370, "Phone · C"],
+        [176, 572, "Evidence board · B"],
+        [857, 326, "Inbox · queue"],
+        [857, 482, "Outbox · fix & close"]
+      ].map(([x, y, text]) => this.add.text(x, y, text, plaque).setOrigin(0.5).setDepth(3).setAlpha(0.9));
 
       this.board = this.add.container(0, 0).setDepth(20).setVisible(false);
       this.board.add(this.add.image(0, ART_TOP, "corkboard").setOrigin(0).setDisplaySize(VIEW_W, ART_H * artScale));
@@ -168,6 +214,24 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       if (app) this.openApp(app);
       else if (!engine.selectedCase() || engine.selectedCase().status === "resolved") this.openApp("queue");
       this.render();
+      try {
+        if (!localStorage.getItem("hytr-desk-help-seen")) {
+          localStorage.setItem("hytr-desk-help-seen", "1");
+          this.toggleHelp(true);
+        }
+      } catch {
+        // Storage can be unavailable (private mode); the help is still one key away.
+      }
+    }
+
+    toggleHelp(show = ref("help").hidden) {
+      ref("help").hidden = !show;
+      this.toggleMenu(false);
+    }
+
+    toggleMenu(show = ref("menu").hidden) {
+      ref("menu").hidden = !show;
+      ui.querySelector('[data-act="menu"]').setAttribute("aria-expanded", String(show));
     }
 
     leave() {
@@ -178,7 +242,10 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
     }
 
     back() {
-      if (this.mode === "call") this.endCall();
+      if (!ref("help").hidden) this.toggleHelp(false);
+      else if (!ref("menu").hidden) this.toggleMenu(false);
+      else if (this.mode === "board" && this.picker) { this.picker = null; this.renderPicker(); }
+      else if (this.mode === "call") this.endCall();
       else if (this.mode === "monitor" || this.mode === "board") this.setMode("desk");
       else this.leave();
     }
@@ -205,8 +272,16 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       this.board.setVisible(mode === "board");
       for (const spot of hotspots) spot.zone.input.enabled = mode === "desk";
       if (mode !== "desk") this.hovered = null;
+      for (const label of this.labels) label.setVisible(mode === "desk");
       this.boardEntering = mode === "board";
+      const item = engine.selectedCase();
+      this.picker = mode === "board" && engine.workable(item) ? (this.nextMissing(item) || null) : null;
       this.render();
+    }
+
+    nextMissing(item) {
+      if (!engine.classificationUnlocked(item)) return "locked";
+      return ["diagnosis", "category", "priority"].find((kind) => !item[kind]);
     }
 
     openApp(app) {
@@ -219,7 +294,7 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       if (modalOpen()) return;
       if (id === "monitor" || id === "keyboard") this.openApp(this.app);
       if (id === "inbox") this.openApp("queue");
-      if (id === "outbox") this.openApp("routing");
+      if (id === "outbox") { this.resolveTab = null; this.openApp("routing"); }
       if (id === "phone") this.startCall();
       if (id === "notepad") this.setMode("board");
     }
@@ -229,8 +304,12 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       if (document.querySelector("dialog[open]")) return;
       const key = event.key.toLowerCase();
       if (key === "escape") this.back();
+      else if (key === "h") this.toggleHelp();
+      else if (!ref("help").hidden) return;
       else if (key === "m") this.openApp(this.app);
       else if (key === "c") this.startCall();
+      else if (this.mode === "call" && /^[1-3]$/.test(key)) ui.querySelectorAll('[data-act="ask"]')[Number(key) - 1]?.click();
+      else if (this.mode === "board" && this.picker && /^[1-6]$/.test(key)) ref("picker").querySelectorAll(".picker-option")[Number(key) - 1]?.click();
       else if (key === "b") this.setMode(this.mode === "board" ? "desk" : "board");
       else return;
       event.preventDefault();
@@ -241,20 +320,26 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       if (!button || button.disabled) return;
       const { act, id } = button.dataset;
       const item = engine.selectedCase();
+      if (act !== "menu") this.toggleMenu(false);
       if (act === "back") this.back();
+      if (act === "menu") this.toggleMenu();
+      if (act === "help") this.toggleHelp(true);
+      if (act === "help-close") this.toggleHelp(false);
+      if (act === "step") this.goStep(id);
+      if (act === "pick-slot") { this.picker = id; this.renderPicker(); }
+      if (act === "picker-close") { this.picker = null; this.renderPicker(); }
+      if (act === "resolve-tab") { this.resolveTab = id; this.render(); }
       if (act === "classic") onClassic();
       if (act === "monitor") this.openApp(this.app);
       if (act === "phone") this.startCall();
       if (act === "board") this.setMode(this.mode === "board" ? "desk" : "board");
       if (act === "hangup") this.endCall();
+      if (act === "ask") this.ask(Number(id));
       if (act === "app") this.openApp(id);
       if (act === "select") { engine.selectTicket(id); this.openApp("ticket"); }
       if (act === "wait") engine.waitForWork();
       if (act === "hold") (item?.onHold ? engine.resumeCurrent : engine.postponeCurrent)();
-      if (act === "tab") { this.boardTab = id; this.renderBoardControls(); }
-      if (act === "diagnosis") engine.chooseDiagnosis(id);
-      if (act === "category") engine.chooseCategory(id);
-      if (act === "priority") { engine.choosePriority(id); this.cameras.main.shake(140, 0.006); }
+      if (["diagnosis", "category", "priority"].includes(act)) this.choose(act, id);
       if (act === "troubleshoot") engine.toggleTroubleshooting(id);
       if (act === "resolve") engine.requestResolve(id);
       if (act === "pick") this.pick(button);
@@ -285,7 +370,6 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
         else if (left <= 10) sla.classList.add("warn");
       }
       const next = engine.nextActionFor(item);
-      ref("stage").textContent = engine.stageLabel(item);
       ref("next-title").textContent = next.title;
       ref("next-hint").textContent = this.deskHint(item, next);
       const fresh = item ? this.cardsFor(item).filter((card) => !card.missing && !this.seen(item).has(card.key)).length : 0;
@@ -294,8 +378,59 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       ui.querySelector('[data-act="phone"]').disabled = !engine.workable(item);
       this.renderScreen(item);
       if (this.mode === "board") this.renderBoard();
-      this.renderBoardControls();
+      this.renderPicker();
+      this.renderSteps(item);
       this.drawHint(next.target);
+    }
+
+    // ---- step tracker ----
+    stepsFor(item) {
+      const resolved = item.status === "resolved";
+      const current = { investigate: "gather", classify: "diagnose", troubleshoot: "fix", close: "close" }[engine.currentStage(item).id];
+      const evidence = engine.evidenceCount(item);
+      const total = engine.evidenceTotal(item);
+      const classified = ["diagnosis", "category", "priority"].filter((kind) => item[kind]).length;
+      const fixed = item.troubleshooting.length > 0;
+      const steps = [
+        { id: "gather", label: "Gather", detail: `${evidence}/${total}`, done: evidence >= Math.min(3, total), open: true, why: "" },
+        { id: "diagnose", label: "Diagnose", detail: `${classified}/3`, done: classified === 3, open: engine.classificationUnlocked(item), why: "Find at least one piece of evidence first." },
+        { id: "fix", label: "Fix", detail: "", done: fixed, open: classified === 3, why: "Set the diagnosis, owner and priority first." },
+        { id: "close", label: "Close", detail: "", done: resolved, open: classified === 3 && fixed, why: "Pick a troubleshooting step first." }
+      ];
+      return steps.map((step) => {
+        let state = step.open ? "open" : "locked";
+        if (resolved) state = step.done || step.id === "close" ? "done" : "open";
+        else if (step.id === current) state = "current";
+        else if (step.done) state = "done";
+        else if (step.id === "gather") state = "partial";
+        const titles = { locked: step.why, partial: "More evidence makes your call safer. Click to keep gathering.", done: "Done. Click to review.", current: "You are here.", open: "Click to open." };
+        return { ...step, state, title: titles[state] };
+      });
+    }
+
+    renderSteps(item) {
+      const list = ref("steps");
+      list.hidden = !item || item.onHold;
+      if (list.hidden) return;
+      list.innerHTML = this.stepsFor(item).map((step, i) => `
+        <li><button type="button" class="desk-step ${step.state}" data-act="step" data-id="${step.id}" title="${escape(step.title)}" ${step.state === "locked" ? "disabled" : ""}>
+          <span class="desk-step-mark">${step.state === "done" ? "✓" : i + 1}</span>${step.label}${step.detail ? ` <small>${step.detail}</small>` : ""}
+        </button></li>`).join("");
+    }
+
+    goStep(id) {
+      const item = engine.selectedCase();
+      if (!item) return;
+      if (id === "gather") {
+        const tool = ["verify", "diagnostics", "records"].find((entry) => !item.revealed.includes(entry));
+        if (tool || item.revealed.includes("question") || !engine.workable(item)) this.openApp(tool || "ticket");
+        else this.startCall();
+      }
+      if (id === "diagnose") this.setMode("board");
+      if (id === "fix" || id === "close") {
+        this.resolveTab = id;
+        this.openApp("routing");
+      }
     }
 
     deskHint(item, next) {
@@ -303,14 +438,15 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
         queue: "Open the inbox tray to take the first call.",
         resume: "Resume it from the ticket screen, or pick other work from the inbox.",
         actions: "Use the monitor tools or call the requester to gather evidence.",
-        diagnosis: "Open the evidence board (notepad) to classify.",
-        category: "Open the evidence board (notepad) to classify.",
-        priority: "Open the evidence board (notepad) to stamp a priority.",
-        classification: "Open the evidence board (notepad) to classify.",
-        troubleshoot: "Use the outbox tray to pick a troubleshooting step.",
-        resolution: "Use the outbox tray to choose the final action."
+        diagnosis: "Open the evidence board (B) and pick what's causing it.",
+        category: "On the evidence board (B), pick the team that owns it.",
+        priority: "On the evidence board (B), stamp how urgent it is.",
+        classification: "Open the evidence board (B) to diagnose.",
+        troubleshoot: "Open Fix in the tracker, or the outbox tray, and pick a troubleshooting step.",
+        resolution: "Open Close in the tracker, or the outbox tray, and choose how to finish it."
       };
       if (item?.status === "resolved") return "Ticket closed. Check the inbox for the next one.";
+      if (this.mode === "board" && this.picker && this.picker !== "locked") return "Pick from the list on the right. Hover a card to read it.";
       return where[next.target] || next.hint;
     }
 
@@ -457,6 +593,11 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
         return { answer: at, rows, misses: 0, wrong: [] };
       }
       if (tool === "verify") return { flags: [] };
+      if (tool === "question") {
+        const count = item.minigames?.call?.questions.length || 0;
+        const order = shuffle([...Array(count).keys()], hash(item.id + ":call"));
+        return { order, asked: [], misses: 0 };
+      }
       return {};
     }
 
@@ -542,31 +683,85 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
     }
 
     // ---- phone ----
+    // A short conversation: the requester opens, you pick a question, and only one question
+    // gets the useful answer. A first-try hit saves 2 minutes, each wasted question adds 1.
     startCall() {
       const item = engine.selectedCase();
       if (!engine.workable(item) || this.mode === "call" || modalOpen()) return;
-      const known = item.revealed.includes("question");
+      const data = item.minigames?.call;
       this.setMode("call");
-      const call = ref("call");
-      call.hidden = false;
-      ref("call-who").textContent = `☎ Call with ${item.requester} · your notes`;
-      const line = ref("call-line");
-      line.textContent = known ? "" : "Ringing…";
-      clearInterval(this.typer);
-      clearTimeout(this.ring);
+      ref("call").hidden = false;
+      ref("call-who").textContent = `☎ ${data?.callee || item.requester} · ${item.department}`;
+      ref("call-choices").innerHTML = "";
+      this.callFace(data, "calm");
+      if (item.revealed.includes("question")) {
+        const useful = data?.questions.find((entry) => entry.useful);
+        this.say(useful ? useful.answer : item.reveals.question.text, useful?.mood || "calm", data);
+        return;
+      }
+      this.say("Ringing…", "calm", data, true);
       this.ring = setTimeout(() => {
-        if (!known) {
-          engine.reveal(item, "question");
-          this.toast("Follow-up answer pinned to the board.", "good");
+        if (!data) {
+          this.finishTool("question", 0, "Follow-up answer recorded.");
+          this.say(item.reveals.question.text, "calm", data);
+          return;
         }
-        const text = item.reveals.question.text;
-        let shown = 0;
-        this.typer = setInterval(() => {
-          shown += 2;
-          line.textContent = text.slice(0, shown);
-          if (shown >= text.length) clearInterval(this.typer);
-        }, 18);
-      }, known ? 0 : 750);
+        this.say(data.opener.text, data.opener.mood, data);
+        this.renderChoices(item);
+      }, 700);
+    }
+
+    callFace(data, mood) {
+      const face = ref("call-face");
+      if (data?.portrait) {
+        face.innerHTML = `<img src="assets/portraits/${data.portrait}-${mood}.png" alt="">`;
+      } else {
+        const name = data?.callee || engine.selectedCase()?.requester || "?";
+        const initials = name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+        face.innerHTML = `<span class="desk-call-initials" data-mood="${mood}">${escape(initials)}</span>`;
+      }
+    }
+
+    say(text, mood, data, instant = false) {
+      const line = ref("call-line");
+      clearInterval(this.typer);
+      this.callFace(data, mood);
+      if (instant) {
+        line.textContent = text;
+        return;
+      }
+      let shown = 0;
+      this.typer = setInterval(() => {
+        shown += 2;
+        line.textContent = text.slice(0, shown);
+        if (shown >= text.length) clearInterval(this.typer);
+      }, 18);
+    }
+
+    renderChoices(item) {
+      const game = this.gameFor(item, "question");
+      const { questions } = item.minigames.call;
+      ref("call-choices").innerHTML = game.order.map((index, n) => `
+        <button type="button" class="desk-call-choice" data-act="ask" data-id="${index}" ${game.asked.includes(index) ? "disabled" : ""}>
+          <kbd>${n + 1}</kbd> ${escape(questions[index].ask)}</button>`).join("");
+    }
+
+    ask(index) {
+      const item = engine.selectedCase();
+      if (!engine.workable(item) || item.revealed.includes("question")) return;
+      const data = item.minigames.call;
+      const game = this.gameFor(item, "question");
+      const question = data.questions[index];
+      game.asked.push(index);
+      this.say(question.answer, question.mood, data);
+      if (!question.useful) {
+        game.misses += 1;
+        this.renderChoices(item);
+        this.toast("That didn't move the case forward. +1 minute.", "bad");
+        return;
+      }
+      ref("call-choices").innerHTML = "";
+      this.finishTool("question", game.misses ? game.misses : -2, game.misses ? `Got there after ${game.misses} wasted question${game.misses > 1 ? "s" : ""}.` : "Right question first time.");
     }
 
     endCall() {
@@ -653,7 +848,8 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       }).setOrigin(0.5).setAlpha(0.75);
       node.add([outline, label]);
       node.setSize(150, 202).setInteractive({ useHandCursor: true });
-      node.on("pointerdown", () => {
+      node.on("pointerdown", (pointer) => {
+        if (!this.onCanvas(pointer)) return;
         if (card.missing.id === "question") this.startCall();
         else this.openApp(card.missing.id);
       });
@@ -678,13 +874,13 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
           const box = this.add.graphics();
           box.fillStyle(0x3b2414, 0.12).fillRoundedRect(-125, -65, 250, 130, 8);
           box.lineStyle(2, 0x3b2414, 0.45).strokeRoundedRect(-125, -65, 250, 130, 8);
-          const text = this.add.text(0, 0, unlocked ? `Set ${slot.label.toLowerCase()}\nfrom the bar below` : `${slot.label}\nGather evidence first`, {
+          const text = this.add.text(0, 0, unlocked ? `${slot.label}\nClick to choose` : `${slot.label}\nGather evidence first`, {
             fontFamily: "sans-serif", fontSize: "15px", color: "#3b2414", align: "center", resolution: 2
           }).setOrigin(0.5).setAlpha(0.8);
           node.add([box, text]);
         }
         node.setSize(250, 130).setInteractive({ useHandCursor: true });
-        node.on("pointerdown", () => { this.boardTab = slot.id; this.renderBoardControls(); });
+        node.on("pointerdown", (pointer) => this.openPicker(slot.id, pointer));
         this.boardItems.add(node);
         const key = item.id + slot.id;
         if (slot.value && (this.lastDecision[key] !== slot.value || entering)) {
@@ -701,6 +897,7 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
         const text = this.add.text(0, 2, item.priority, { fontFamily: "monospace", fontSize: "46px", fontStyle: "bold", color: "#c8312b", resolution: 2 }).setOrigin(0.5).setAlpha(0.9);
         const label = this.add.text(0, -54, "PRIORITY", { fontFamily: "monospace", fontSize: "12px", color: "#3b2414", resolution: 2 }).setOrigin(0.5).setAngle(9);
         stamp.add([ink, text, label]);
+        stamp.setSize(170, 100).setInteractive({ useHandCursor: true }).on("pointerdown", (pointer) => this.openPicker("priority", pointer));
         this.boardItems.add(stamp);
         const key = item.id + "priority";
         if (this.lastDecision[key] !== item.priority) {
@@ -709,58 +906,117 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
         }
         this.lastDecision[key] = item.priority;
       } else {
-        const node = this.add.text(762, 512, unlocked ? "Stamp a priority\nfrom the bar below" : "Priority\nGather evidence first", {
+        const node = this.add.text(762, 512, unlocked ? "Priority\nClick to stamp" : "Priority\nGather evidence first", {
           fontFamily: "sans-serif", fontSize: "15px", color: "#3b2414", align: "center", resolution: 2
         }).setOrigin(0.5).setAlpha(0.8);
-        node.setInteractive({ useHandCursor: true }).on("pointerdown", () => { this.boardTab = "priority"; this.renderBoardControls(); });
+        node.setInteractive({ useHandCursor: true }).on("pointerdown", (pointer) => this.openPicker("priority", pointer));
         this.boardItems.add(node);
       }
     }
 
-    renderBoardControls() {
-      const controls = ref("board-controls");
-      const showing = this.mode === "board";
-      controls.hidden = !showing;
-      ref("next").hidden = showing;
-      if (!showing) return;
+    // ---- classification picker: diagnosis, then owner, then priority, each explained ----
+    // Phaser also hears presses aimed at the DOM overlay; only act on ones that hit the canvas.
+    onCanvas(pointer) {
+      return !pointer?.event || pointer.event.target === this.game.canvas;
+    }
+
+    openPicker(kind, pointer) {
+      if (!this.onCanvas(pointer) || !engine.workable(engine.selectedCase())) return;
+      this.picker = kind;
+      this.renderPicker();
+    }
+
+    choose(kind, id) {
       const item = engine.selectedCase();
-      const locked = !engine.classificationUnlocked(item);
-      const tabs = [["diagnosis", "Diagnosis"], ["category", "Category"], ["priority", "Priority"]];
-      const options = {
-        diagnosis: engine.diagnosisOptions.map((o) => [o.id, o.label, item?.diagnosis === o.id]),
-        category: engine.categoryOptions.map((o) => [o.id, o.label, item?.category === o.id]),
-        priority: engine.priorities.map((p) => [p, p, item?.priority === p])
-      }[this.boardTab];
-      controls.innerHTML = `
-        <div class="board-tabs">${tabs.map(([id, label]) => `<button type="button" class="desk-button ${this.boardTab === id ? "active" : ""}" data-act="tab" data-id="${id}">${label}</button>`).join("")}</div>
-        <div class="board-options">${locked
-          ? `<span class="screen-muted">${item ? "Gather at least one piece of evidence before classifying." : "Pick up a ticket first."}</span>`
-          : options.map(([id, label, on]) => `<button type="button" class="board-chip ${on ? "selected" : ""}" data-act="${this.boardTab}" data-id="${id}">${label}</button>`).join("")}</div>`;
+      if (kind === "diagnosis") engine.chooseDiagnosis(id);
+      if (kind === "category") engine.chooseCategory(id);
+      if (kind === "priority") {
+        engine.choosePriority(id);
+        this.cameras.main.shake(140, 0.006);
+      }
+      this.picker = this.nextMissing(item) || null;
+      this.render();
+      if (!this.picker) this.toast("Diagnosis complete. Next: Fix.", "good");
+    }
+
+    renderPicker() {
+      const picker = ref("picker");
+      const item = engine.selectedCase();
+      picker.hidden = !(this.mode === "board" && this.picker && item);
+      if (picker.hidden) return;
+      if (this.picker === "locked" || !engine.classificationUnlocked(item)) {
+        picker.innerHTML = `<div class="picker-head"><h3>Not yet</h3><button type="button" class="picker-x" data-act="picker-close" aria-label="Close">×</button></div>
+          <p class="picker-prompt">Find at least one piece of evidence before you diagnose.</p>
+          <button type="button" class="screen-button primary" data-act="step" data-id="gather">Gather evidence</button>`;
+        return;
+      }
+      const kinds = [["diagnosis", "Cause"], ["category", "Owner"], ["priority", "Urgency"]];
+      const prompts = {
+        diagnosis: ["What is causing it?", "Three suspects fit this ticket. Pick the one your evidence supports."],
+        category: ["Who owns this kind of problem?", "Pick the team whose job this is."],
+        priority: ["How urgent is it?", "Judge the impact, not how loudly it was reported."]
+      };
+      let options;
+      if (this.picker === "diagnosis") {
+        const ids = shuffle([...(item.suspects || engine.diagnosisOptions.map((o) => o.id))], hash(item.id + ":suspects"));
+        options = ids.map((id) => engine.diagnosisOptions.find((o) => o.id === id)).map((o) => ({ id: o.id, label: o.label, hint: o.hint }));
+      } else if (this.picker === "category") {
+        options = engine.categoryOptions.map((o) => ({ id: o.id, label: o.label, sub: o.owner, hint: o.hint }));
+      } else {
+        options = engine.priorities.map((p) => ({ id: p, label: p, sub: engine.priorityGuide[p].label, hint: engine.priorityGuide[p].hint }));
+      }
+      const [title, prompt] = prompts[this.picker];
+      picker.innerHTML = `
+        <div class="picker-head">
+          <div class="picker-tabs">${kinds.map(([kind, label]) => `<button type="button" class="${kind === this.picker ? "active" : ""} ${item[kind] ? "done" : ""}" data-act="pick-slot" data-id="${kind}">${item[kind] ? "✓ " : ""}${label}</button>`).join("")}</div>
+          <button type="button" class="picker-x" data-act="picker-close" aria-label="Close">×</button>
+        </div>
+        <h3>${title}</h3>
+        <p class="picker-prompt">${prompt}</p>
+        <div class="picker-options">${options.map((o, i) => `
+          <button type="button" class="picker-option ${item[this.picker] === o.id ? "selected" : ""}" data-act="${this.picker}" data-id="${o.id}">
+            <kbd>${i + 1}</kbd><span><strong>${escape(o.label)}</strong>${o.sub ? ` <em>${escape(o.sub)}</em>` : ""}<small>${escape(o.hint)}</small></span>
+          </button>`).join("")}</div>`;
     }
 
     // ---- troubleshooting and closing ----
     routingApp(item) {
-      const header = `<div class="screen-head"><h3>Resolve</h3><span class="screen-muted">Troubleshoot, then route the ticket.</span></div>`;
-      if (!item) return header + `<p class="screen-muted">Select a ticket first.</p>`;
-      if (!engine.workable(item)) return header + `<p class="screen-muted">${item.onHold ? "Ticket is on hold. Resume it first." : `Closed as ${escape(engine.labelFor(engine.resolutionOptions, item.resolution))}.`}</p>`;
+      if (!item) return `<div class="screen-head"><h3>Resolve</h3></div><p class="screen-muted">Select a ticket first.</p>`;
+      if (!engine.workable(item)) {
+        return `<div class="screen-head"><h3>Resolve</h3></div><p class="screen-muted">${item.onHold ? "Ticket is on hold. Resume it first." : `Closed as ${escape(engine.labelFor(engine.resolutionOptions, item.resolution))}.`}</p>`;
+      }
       const unclassified = !item.diagnosis || !item.category || !item.priority;
       const noSteps = unclassified || !item.troubleshooting.length;
+      const tab = this.resolveTab || (item.troubleshooting.length ? "close" : "fix");
+      const tabs = `<div class="screen-tabs">
+        <button type="button" class="${tab === "fix" ? "active" : ""}" data-act="resolve-tab" data-id="fix">3 · Fix${item.troubleshooting.length ? " ✓" : ""}</button>
+        <button type="button" class="${tab === "close" ? "active" : ""}" data-act="resolve-tab" data-id="close">4 · Close</button>
+      </div>`;
+      if (tab === "fix") {
+        const steps = engine.troubleshootingOptions.map((step) => `
+          <button type="button" class="fix-card ${item.troubleshooting.includes(step.id) ? "selected" : ""}" data-act="troubleshoot" data-id="${step.id}" ${unclassified ? "disabled" : ""}>
+            <strong>${escape(step.label)}</strong><small>${item.troubleshootingPerformed?.includes(step.id) ? "done" : step.cost + "m"}</small>
+            <span>${escape(step.hint)}</span>
+          </button>`).join("");
+        return tabs + `<p class="screen-prompt">${unclassified
+          ? "Finish the diagnosis on the evidence board first."
+          : "Pick the step that addresses the cause. Extra steps cost time and are marked down in review."}</p>
+          <div class="fix-grid">${steps}</div>`;
+      }
       const readiness = engine.closeReadinessFor(item);
-      const steps = engine.troubleshootingOptions.map((step) => `
-        <button type="button" class="screen-chip ${item.troubleshooting.includes(step.id) ? "selected" : ""}" data-act="troubleshoot" data-id="${step.id}" ${unclassified ? "disabled" : ""}>
-          ${escape(step.label)} <small>${item.troubleshootingPerformed?.includes(step.id) ? "done" : step.cost + "m"}</small></button>`).join("");
-      const finals = engine.resolutionOptions.map((option) => {
-        const hint = engine.finalActionHintFor(item, option, noSteps);
-        const res = option.resource ? engine.state.resources[option.resource] : null;
-        return `<button type="button" class="screen-final ${hint.tone}" data-act="resolve" data-id="${option.id}" title="${escape(hint.text)}" ${noSteps || engine.resourceExhausted(option) ? "disabled" : ""}>
-          <strong>${escape(option.label)}</strong><small>${option.cost}m${res ? ` · ${res.remaining} left` : ""}</small></button>`;
-      }).join("");
-      return header + `
-        <div class="screen-readiness ${readiness.tone}"><b>${readiness.label}</b> ${escape(readiness.summary)}</div>
-        <h4>Troubleshooting ${unclassified ? '<span class="screen-muted">· classify on the evidence board first</span>' : ""}</h4>
-        <div class="screen-chips">${steps}</div>
-        <h4>Final action ${noSteps && !unclassified ? '<span class="screen-muted">· pick a troubleshooting step first</span>' : ""}</h4>
-        <div class="screen-finals">${finals}</div>`;
+      const groups = engine.resolutionGroups.map((group) => `
+        <div class="final-group ${group.ids.length > 2 ? "wide" : ""}"><h4>${escape(group.label)}</h4>${group.ids.map((id) => {
+          const option = engine.resolutionOptions.find((entry) => entry.id === id);
+          const hint = engine.finalActionHintFor(item, option, noSteps);
+          const res = option.resource ? engine.state.resources[option.resource] : null;
+          return `<button type="button" class="final-card ${noSteps ? "" : hint.tone}" data-act="resolve" data-id="${option.id}" title="${escape(hint.text)}" ${noSteps || engine.resourceExhausted(option) ? "disabled" : ""}>
+            <strong>${escape(option.label)}</strong><small>${option.cost}m${res ? ` · ${res.remaining} left` : ""}</small>
+            <span>${escape(option.note)}</span></button>`;
+        }).join("")}</div>`).join("");
+      return tabs + (noSteps
+        ? `<p class="screen-prompt">${unclassified ? "Finish the diagnosis on the evidence board first." : "Pick a troubleshooting step on the Fix tab first."}</p>`
+        : `<div class="screen-readiness ${readiness.tone}">${readiness.summary.startsWith(readiness.label) ? "" : `<b>${readiness.label}:</b> `}${escape(readiness.summary)}</div>`)
+        + `<div class="final-groups">${groups}</div>`;
     }
 
     fileToOutbox() {

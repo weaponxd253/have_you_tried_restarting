@@ -12,36 +12,52 @@ const HOLD_LOG_COST = 2;
 
 const priorities = ["P1", "P2", "P3", "P4"];
 
+// Plain-language meaning of each priority, consistent with the P1 shift rule.
+const priorityGuide = {
+  P1: { label: "Critical", hint: "Active security exposure, an outage, or many users or operations blocked." },
+  P2: { label: "High", hint: "Serious but contained: an attempted attack, or one high-stakes team or meeting blocked." },
+  P3: { label: "Medium", hint: "One person or one request affected. It can wait its turn." },
+  P4: { label: "Low", hint: "Routine: confirmations, notes and stable follow-ups." }
+};
+
 const diagnosisOptions = [
-  { id: "social_engineering", label: "Social engineering" },
-  { id: "app_update_failure", label: "Broken app update" },
-  { id: "identity_outage", label: "Identity outage" },
-  { id: "unauthorized_access", label: "Unauthorized access" },
-  { id: "av_hardware", label: "Room or hardware fault" },
-  { id: "endpoint_malware", label: "Endpoint compromise" },
-  { id: "mailbox_compromise", label: "Mailbox compromise" },
-  { id: "asset_custody", label: "Asset custody issue" }
+  { id: "social_engineering", label: "Social engineering", hint: "Someone is manipulating staff to get access they shouldn't have." },
+  { id: "app_update_failure", label: "Broken app update", hint: "A software update broke an app or a group of devices." },
+  { id: "identity_outage", label: "Identity outage", hint: "The sign-in or identity service is failing for many people." },
+  { id: "unauthorized_access", label: "Unauthorized access", hint: "Someone wants access they are not approved for." },
+  { id: "av_hardware", label: "Room or hardware fault", hint: "A physical device or piece of room equipment has failed." },
+  { id: "endpoint_malware", label: "Endpoint compromise", hint: "A computer is infected or behaving maliciously." },
+  { id: "mailbox_compromise", label: "Mailbox compromise", hint: "An email account is being controlled or abused by an attacker." },
+  { id: "asset_custody", label: "Asset custody issue", hint: "A device handoff needs ownership tracked before it happens." }
 ];
 
 const categoryOptions = [
-  { id: "security", label: "Security" },
-  { id: "access", label: "Access" },
-  { id: "apps", label: "Business Apps" },
-  { id: "network", label: "Network" },
-  { id: "hardware", label: "Hardware" },
-  { id: "asset", label: "Asset / Onboarding" }
+  { id: "security", label: "Security", owner: "Security team", hint: "Attacks, compromised accounts and suspicious requests." },
+  { id: "access", label: "Access", owner: "Identity & access", hint: "Passwords, MFA and permission requests." },
+  { id: "apps", label: "Business Apps", owner: "Apps team", hint: "Business software, updates and cloud services." },
+  { id: "network", label: "Network", owner: "Network team", hint: "VPN, Wi-Fi and connectivity." },
+  { id: "hardware", label: "Hardware", owner: "Field techs", hint: "Broken devices and room equipment." },
+  { id: "asset", label: "Asset / Onboarding", owner: "Asset desk", hint: "Laptops for new starters and equipment custody." }
 ];
 
 const troubleshootingOptions = [
-  { id: "callback_verify", label: "Callback verification", cost: 3 },
-  { id: "isolate_endpoint", label: "Isolate endpoint", cost: 4 },
-  { id: "rollback_update", label: "Rollback bad update", cost: 6 },
-  { id: "status_broadcast", label: "Post status banner", cost: 4 },
-  { id: "revoke_rule", label: "Remove risky rule", cost: 5 },
-  { id: "replace_hardware", label: "Swap failed hardware", cost: 7 },
-  { id: "custody_transfer", label: "Transfer asset custody", cost: 4 },
-  { id: "request_approval", label: "Request approval trail", cost: 4 },
-  { id: "document_notes", label: "Document case notes", cost: 3 }
+  { id: "callback_verify", label: "Callback verification", cost: 3, hint: "Call back on the number in the directory, not the one that called." },
+  { id: "isolate_endpoint", label: "Isolate endpoint", cost: 4, hint: "Cut a device off the network to contain it." },
+  { id: "rollback_update", label: "Rollback bad update", cost: 6, hint: "Undo a software update that broke things." },
+  { id: "status_broadcast", label: "Post status banner", cost: 4, hint: "Tell everyone affected that the problem is known." },
+  { id: "revoke_rule", label: "Remove risky rule", cost: 5, hint: "Delete a malicious or risky setting, such as a mail rule." },
+  { id: "replace_hardware", label: "Swap failed hardware", cost: 7, hint: "Replace a failed part or device." },
+  { id: "custody_transfer", label: "Transfer asset custody", cost: 4, hint: "Record who holds a device before it changes hands." },
+  { id: "request_approval", label: "Request approval trail", cost: 4, hint: "Get the required sign-off in writing first." },
+  { id: "document_notes", label: "Document case notes", cost: 3, hint: "Write up what you found and what you did." }
+];
+
+// Final actions grouped by what they mean for the ticket.
+const resolutionGroups = [
+  { id: "self", label: "Fix it yourself", ids: ["remote_fix", "reset_access"] },
+  { id: "handoff", label: "Hand it off", ids: ["security", "network", "apps", "dispatch"] },
+  { id: "refuse", label: "Refuse", ids: ["deny"] },
+  { id: "watch", label: "Watch it", ids: ["monitor"] }
 ];
 
 const resolutionOptions = [
@@ -173,7 +189,18 @@ const cases = [
       diagnostics: { source: "Identity logs", text: "Five failed MFA prompts came from a new country in the last 20 minutes.", tone: "risk" },
       records: { source: "Policy record", text: "Today's rule: executive MFA resets require callback verification and security approval.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["social_engineering", "identity_outage", "unauthorized_access"],
     minigames: {
+      call: {
+        portrait: "ceo",
+        opener: { text: "This is urgent. The CEO is locked out and the acquisition call starts in ten minutes. Just turn the MFA prompt off.", mood: "stressed" },
+        questions: [
+          { ask: "Can I get your employee ID to verify you?", answer: "It's... just use the executive alias, exec-office@northstar. Can we hurry this up?", mood: "uneasy", useful: true },
+          { ask: "Which device is the CEO using?", answer: "A laptop, obviously. Does that matter? We're out of time.", mood: "stressed" },
+          { ask: "When did the lockout start?", answer: "Twenty minutes ago, and every question you ask makes it worse.", mood: "stressed" }
+        ]
+      },
       verify: {
         rows: [
           { field: "Name", claimed: "Mira Vale", record: "Mira Vale" },
@@ -222,7 +249,18 @@ const cases = [
       diagnostics: { source: "Device logs", text: "Inventory client version 7.4.2 crashes on the WH-B device group only.", tone: "risk" },
       records: { source: "Change calendar", text: "Field techs have a rollback package for warehouse devices, but only two dispatches remain today.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["app_update_failure", "av_hardware", "identity_outage"],
     minigames: {
+      call: {
+        portrait: "warehouse",
+        opener: { text: "Every scanner on the dock froze after this morning's update. I've got trucks idling out back.", mood: "stressed" },
+        questions: [
+          { ask: "What happens when you reboot one?", answer: "It gets to the login screen, then the inventory app crashes. Same thing on every one I've tried.", mood: "uneasy", useful: true },
+          { ask: "Have you tried a different charging cradle?", answer: "It's not the cradles. All ten went down at the same time.", mood: "stressed" },
+          { ask: "Can you send me a photo of the screen?", answer: "Sure, but it's the same frozen screen on all of them.", mood: "uneasy" }
+        ]
+      },
       verify: {
         labels: ["Ticket says", "Directory"],
         rows: [
@@ -271,7 +309,18 @@ const cases = [
       diagnostics: { source: "Service status", text: "Identity provider token signing latency is degraded. VPN appliances are healthy.", tone: "risk" },
       records: { source: "Runbook", text: "Mass remote access failure is P1 when more than one region is affected.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["identity_outage", "av_hardware", "unauthorized_access"],
     minigames: {
+      call: {
+        callee: "Affected remote user",
+        opener: { text: "I'm working from home and the VPN keeps kicking me back to the sign-in page.", mood: "stressed" },
+        questions: [
+          { ask: "Can you reach normal websites while it fails?", answer: "Yes, the internet's fine. It's only the VPN sign-in that loops.", mood: "calm", useful: true },
+          { ask: "Have you restarted your router?", answer: "Twice. It didn't change anything.", mood: "stressed" },
+          { ask: "Which internet provider do you use?", answer: "Fibrelink, I think. A coworker on a different provider has the same problem.", mood: "uneasy" }
+        ]
+      },
       verify: {
         labels: ["Alert says", "Monitoring registry"],
         rows: [
@@ -320,7 +369,17 @@ const cases = [
       diagnostics: { source: "Access logs", text: "The temp account has never accessed payroll systems before.", tone: "risk" },
       records: { source: "Data policy", text: "Payroll data is restricted. No counter approvals and no personal devices.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["unauthorized_access", "social_engineering", "asset_custody"],
     minigames: {
+      call: {
+        opener: { text: "My manager asked me to grab one payroll export before the board meeting ends.", mood: "calm" },
+        questions: [
+          { ask: "Who owns the report you need?", answer: "Um... I'm not sure who owns it. I only need the one file.", mood: "uneasy", useful: true },
+          { ask: "Which share is it on?", answer: "The restricted finance one. Payroll something.", mood: "calm" },
+          { ask: "How long will you need access?", answer: "Just today. It's one file, really.", mood: "calm" }
+        ]
+      },
       verify: {
         labels: ["Requester says", "Directory"],
         rows: [
@@ -370,7 +429,17 @@ const cases = [
       diagnostics: { source: "AV controller", text: "Controller is online, but HDMI matrix port 3 is faulted.", tone: "risk" },
       records: { source: "Room history", text: "Same matrix failed twice this quarter. Field tech replacement stock is nearby.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["av_hardware", "app_update_failure", "endpoint_malware"],
     minigames: {
+      call: {
+        opener: { text: "Customer demo in 25 minutes and the boardroom screen says no signal.", mood: "stressed" },
+        questions: [
+          { ask: "What happens when you use the room tablet?", answer: "The volume changes, but it won't switch inputs at all.", mood: "uneasy", useful: true },
+          { ask: "Have you tried another HDMI cable?", answer: "Two laptops, two cables. Same result every time.", mood: "stressed" },
+          { ask: "Is the display switched on?", answer: "Yes, it's on. It's showing the no-signal screen.", mood: "stressed" }
+        ]
+      },
       verify: {
         labels: ["Chat says", "Directory"],
         rows: [
@@ -419,7 +488,18 @@ const cases = [
       diagnostics: { source: "Endpoint alert", text: "EDR flags a suspicious PowerShell child process from the unzip folder.", tone: "risk" },
       records: { source: "Security runbook", text: "Payment-system laptops with suspected malware require immediate containment.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["endpoint_malware", "mailbox_compromise", "app_update_failure"],
     minigames: {
+      call: {
+        portrait: "accountant",
+        opener: { text: "I opened an invoice from a new vendor and now there are popups everywhere, plus an antivirus warning I don't recognize.", mood: "stressed" },
+        questions: [
+          { ask: "What kind of file was the invoice?", answer: "A zip file with a password, from someone outside the company. I typed in the password from the email.", mood: "uneasy", useful: true },
+          { ask: "Have you tried closing the browser?", answer: "They come back as soon as I open it again.", mood: "stressed" },
+          { ask: "Did you click anything on the warning?", answer: "I don't think so. I closed it right away.", mood: "uneasy" }
+        ]
+      },
       verify: {
         rows: [
           { field: "Name", claimed: "Leah Ortiz", record: "Leah Ortiz" },
@@ -467,7 +547,17 @@ const cases = [
       diagnostics: { source: "Mailbox audit", text: "A new inbox rule forwards refund emails to an external address, then hides them.", tone: "risk" },
       records: { source: "Prior ticket", text: "A delegate had an MFA fatigue report yesterday and has not changed their password.", tone: "risk" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["mailbox_compromise", "app_update_failure", "unauthorized_access"],
     minigames: {
+      call: {
+        opener: { text: "Customer emails are vanishing from the support mailbox a few minutes after they arrive.", mood: "stressed" },
+        questions: [
+          { ask: "Can you find the missing messages anywhere?", answer: "They're not in deleted items. A customer forwarded one back to us, and it mentioned a refund.", mood: "uneasy", useful: true },
+          { ask: "Is the mailbox full?", answer: "No, we're well under the limit.", mood: "calm" },
+          { ask: "Did anyone change the mailbox settings?", answer: "Not that I know of. Nobody on my team has.", mood: "uneasy" }
+        ]
+      },
       verify: {
         labels: ["Portal request", "Directory"],
         rows: [
@@ -516,7 +606,18 @@ const cases = [
       diagnostics: { source: "Imaging status", text: "ENG-LAP-302 will finish in 70 minutes. A clean spare is ready in the depot.", tone: "good" },
       records: { source: "Asset record", text: "Spare ENG-LAP-118 can be issued if custody is transferred before handoff.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["asset_custody", "av_hardware", "unauthorized_access"],
     minigames: {
+      call: {
+        portrait: "hr",
+        opener: { text: "Our new engineer starts in an hour and their laptop is still imaging. Can you just hand over any spare?", mood: "stressed" },
+        questions: [
+          { ask: "What does the new hire need on day one?", answer: "Email, single sign-on and the engineering docs. Nothing fancy, no admin rights.", mood: "calm", useful: true },
+          { ask: "Can the start date move?", answer: "Not a chance. Their whole first day is booked.", mood: "stressed" },
+          { ask: "Who approved the hire?", answer: "Their manager, weeks ago. It's all on the onboarding roster.", mood: "calm" }
+        ]
+      },
       verify: {
         labels: ["Ticket says", "Directory"],
         rows: [
@@ -1861,6 +1962,22 @@ function makeFollowUpCase(caseItem, good, minute) {
       records: { source: "Case review", text: "The missing piece is a clear note trail and owner handoff.", tone: "good" }
     },
     minigames: {
+      call: {
+        opener: {
+          text: good ? "Calling back about the earlier ticket. What do you need from me?" : "This is about the earlier ticket. It's still causing problems for us.",
+          mood: good ? "calm" : "stressed"
+        },
+        questions: [
+          {
+            ask: "Is the issue still affecting your team?",
+            answer: good ? "No, it's been stable since the fix. Thanks for checking." : "Yes. We're still working around it, and it's costing us time.",
+            mood: good ? "calm" : "stressed",
+            useful: true
+          },
+          { ask: "Can you resend the original ticket?", answer: "It's linked to this one. You should already have it.", mood: "calm" },
+          { ask: "Who else should I loop in?", answer: "Same team as before. Nothing new there.", mood: "calm" }
+        ]
+      },
       verify: {
         labels: ["Follow-up says", "Original ticket"],
         rows: [
@@ -1872,6 +1989,7 @@ function makeFollowUpCase(caseItem, good, minute) {
     },
     correctPriority: good ? "P4" : (caseItem.securityRisk ? "P2" : "P3"),
     correctDiagnosis: caseItem.correctDiagnosis,
+    suspects: caseItem.suspects,
     correctCategory: caseItem.correctCategory,
     correctTroubleshooting: ["document_notes"],
     correctResolution: good ? "monitor" : correctiveResolution,
@@ -2095,6 +2213,8 @@ return {
   START_MINUTE,
   HOLD_MINUTES,
   priorities,
+  priorityGuide,
+  resolutionGroups,
   diagnosisOptions,
   categoryOptions,
   troubleshootingOptions,
