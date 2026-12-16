@@ -12,36 +12,52 @@ const HOLD_LOG_COST = 2;
 
 const priorities = ["P1", "P2", "P3", "P4"];
 
+// Plain-language meaning of each priority, consistent with the P1 shift rule.
+const priorityGuide = {
+  P1: { label: "Critical", hint: "Active security exposure, an outage, or many users or operations blocked." },
+  P2: { label: "High", hint: "Serious but contained: an attempted attack, or one high-stakes team or meeting blocked." },
+  P3: { label: "Medium", hint: "One person or one request affected. It can wait its turn." },
+  P4: { label: "Low", hint: "Routine: confirmations, notes and stable follow-ups." }
+};
+
 const diagnosisOptions = [
-  { id: "social_engineering", label: "Social engineering" },
-  { id: "app_update_failure", label: "Broken app update" },
-  { id: "identity_outage", label: "Identity outage" },
-  { id: "unauthorized_access", label: "Unauthorized access" },
-  { id: "av_hardware", label: "Room or hardware fault" },
-  { id: "endpoint_malware", label: "Endpoint compromise" },
-  { id: "mailbox_compromise", label: "Mailbox compromise" },
-  { id: "asset_custody", label: "Asset custody issue" }
+  { id: "social_engineering", label: "Social engineering", hint: "Someone is manipulating staff to get access they shouldn't have." },
+  { id: "app_update_failure", label: "Broken app update", hint: "A software update broke an app or a group of devices." },
+  { id: "identity_outage", label: "Identity outage", hint: "The sign-in or identity service is failing for many people." },
+  { id: "unauthorized_access", label: "Unauthorized access", hint: "Someone wants access they are not approved for." },
+  { id: "av_hardware", label: "Room or hardware fault", hint: "A physical device or piece of room equipment has failed." },
+  { id: "endpoint_malware", label: "Endpoint compromise", hint: "A computer is infected or behaving maliciously." },
+  { id: "mailbox_compromise", label: "Mailbox compromise", hint: "An email account is being controlled or abused by an attacker." },
+  { id: "asset_custody", label: "Asset custody issue", hint: "A device handoff needs ownership tracked before it happens." }
 ];
 
 const categoryOptions = [
-  { id: "security", label: "Security" },
-  { id: "access", label: "Access" },
-  { id: "apps", label: "Business Apps" },
-  { id: "network", label: "Network" },
-  { id: "hardware", label: "Hardware" },
-  { id: "asset", label: "Asset / Onboarding" }
+  { id: "security", label: "Security", owner: "Security team", hint: "Attacks, compromised accounts and suspicious requests." },
+  { id: "access", label: "Access", owner: "Identity & access", hint: "Passwords, MFA and permission requests." },
+  { id: "apps", label: "Business Apps", owner: "Apps team", hint: "Business software, updates and cloud services." },
+  { id: "network", label: "Network", owner: "Network team", hint: "VPN, Wi-Fi and connectivity." },
+  { id: "hardware", label: "Hardware", owner: "Field techs", hint: "Broken devices and room equipment." },
+  { id: "asset", label: "Asset / Onboarding", owner: "Asset desk", hint: "Laptops for new starters and equipment custody." }
 ];
 
 const troubleshootingOptions = [
-  { id: "callback_verify", label: "Callback verification", cost: 3 },
-  { id: "isolate_endpoint", label: "Isolate endpoint", cost: 4 },
-  { id: "rollback_update", label: "Rollback bad update", cost: 6 },
-  { id: "status_broadcast", label: "Post status banner", cost: 4 },
-  { id: "revoke_rule", label: "Remove risky rule", cost: 5 },
-  { id: "replace_hardware", label: "Swap failed hardware", cost: 7 },
-  { id: "custody_transfer", label: "Transfer asset custody", cost: 4 },
-  { id: "request_approval", label: "Request approval trail", cost: 4 },
-  { id: "document_notes", label: "Document case notes", cost: 3 }
+  { id: "callback_verify", label: "Callback verification", cost: 3, hint: "Call back on the number in the directory, not the one that called." },
+  { id: "isolate_endpoint", label: "Isolate endpoint", cost: 4, hint: "Cut a device off the network to contain it." },
+  { id: "rollback_update", label: "Rollback bad update", cost: 6, hint: "Undo a software update that broke things." },
+  { id: "status_broadcast", label: "Post status banner", cost: 4, hint: "Tell everyone affected that the problem is known." },
+  { id: "revoke_rule", label: "Remove risky rule", cost: 5, hint: "Delete a malicious or risky setting, such as a mail rule." },
+  { id: "replace_hardware", label: "Swap failed hardware", cost: 7, hint: "Replace a failed part or device." },
+  { id: "custody_transfer", label: "Transfer asset custody", cost: 4, hint: "Record who holds a device before it changes hands." },
+  { id: "request_approval", label: "Request approval trail", cost: 4, hint: "Get the required sign-off in writing first." },
+  { id: "document_notes", label: "Document case notes", cost: 3, hint: "Write up what you found and what you did." }
+];
+
+// Final actions grouped by what they mean for the ticket.
+const resolutionGroups = [
+  { id: "self", label: "Fix it yourself", ids: ["remote_fix", "reset_access"] },
+  { id: "handoff", label: "Hand it off", ids: ["security", "network", "apps", "dispatch"] },
+  { id: "refuse", label: "Refuse", ids: ["deny"] },
+  { id: "watch", label: "Watch it", ids: ["monitor"] }
 ];
 
 const resolutionOptions = [
@@ -173,6 +189,8 @@ const cases = [
       diagnostics: { source: "Identity logs", text: "Five failed MFA prompts came from a new country in the last 20 minutes.", tone: "risk" },
       records: { source: "Policy record", text: "Today's rule: executive MFA resets require callback verification and security approval.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["social_engineering", "identity_outage", "unauthorized_access"],
     minigames: {
       call: {
         portrait: "ceo",
@@ -231,6 +249,8 @@ const cases = [
       diagnostics: { source: "Device logs", text: "Inventory client version 7.4.2 crashes on the WH-B device group only.", tone: "risk" },
       records: { source: "Change calendar", text: "Field techs have a rollback package for warehouse devices, but only two dispatches remain today.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["app_update_failure", "av_hardware", "identity_outage"],
     minigames: {
       call: {
         portrait: "warehouse",
@@ -289,6 +309,8 @@ const cases = [
       diagnostics: { source: "Service status", text: "Identity provider token signing latency is degraded. VPN appliances are healthy.", tone: "risk" },
       records: { source: "Runbook", text: "Mass remote access failure is P1 when more than one region is affected.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["identity_outage", "av_hardware", "unauthorized_access"],
     minigames: {
       call: {
         callee: "Affected remote user",
@@ -347,6 +369,8 @@ const cases = [
       diagnostics: { source: "Access logs", text: "The temp account has never accessed payroll systems before.", tone: "risk" },
       records: { source: "Data policy", text: "Payroll data is restricted. No counter approvals and no personal devices.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["unauthorized_access", "social_engineering", "asset_custody"],
     minigames: {
       call: {
         opener: { text: "My manager asked me to grab one payroll export before the board meeting ends.", mood: "calm" },
@@ -405,6 +429,8 @@ const cases = [
       diagnostics: { source: "AV controller", text: "Controller is online, but HDMI matrix port 3 is faulted.", tone: "risk" },
       records: { source: "Room history", text: "Same matrix failed twice this quarter. Field tech replacement stock is nearby.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["av_hardware", "app_update_failure", "endpoint_malware"],
     minigames: {
       call: {
         opener: { text: "Customer demo in 25 minutes and the boardroom screen says no signal.", mood: "stressed" },
@@ -462,6 +488,8 @@ const cases = [
       diagnostics: { source: "Endpoint alert", text: "EDR flags a suspicious PowerShell child process from the unzip folder.", tone: "risk" },
       records: { source: "Security runbook", text: "Payment-system laptops with suspected malware require immediate containment.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["endpoint_malware", "mailbox_compromise", "app_update_failure"],
     minigames: {
       call: {
         portrait: "accountant",
@@ -519,6 +547,8 @@ const cases = [
       diagnostics: { source: "Mailbox audit", text: "A new inbox rule forwards refund emails to an external address, then hides them.", tone: "risk" },
       records: { source: "Prior ticket", text: "A delegate had an MFA fatigue report yesterday and has not changed their password.", tone: "risk" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["mailbox_compromise", "app_update_failure", "unauthorized_access"],
     minigames: {
       call: {
         opener: { text: "Customer emails are vanishing from the support mailbox a few minutes after they arrive.", mood: "stressed" },
@@ -576,6 +606,8 @@ const cases = [
       diagnostics: { source: "Imaging status", text: "ENG-LAP-302 will finish in 70 minutes. A clean spare is ready in the depot.", tone: "good" },
       records: { source: "Asset record", text: "Spare ENG-LAP-118 can be issued if custody is transferred before handoff.", tone: "good" }
     },
+    // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
+    suspects: ["asset_custody", "av_hardware", "unauthorized_access"],
     minigames: {
       call: {
         portrait: "hr",
@@ -1957,6 +1989,7 @@ function makeFollowUpCase(caseItem, good, minute) {
     },
     correctPriority: good ? "P4" : (caseItem.securityRisk ? "P2" : "P3"),
     correctDiagnosis: caseItem.correctDiagnosis,
+    suspects: caseItem.suspects,
     correctCategory: caseItem.correctCategory,
     correctTroubleshooting: ["document_notes"],
     correctResolution: good ? "monitor" : correctiveResolution,
@@ -2180,6 +2213,8 @@ return {
   START_MINUTE,
   HOLD_MINUTES,
   priorities,
+  priorityGuide,
+  resolutionGroups,
   diagnosisOptions,
   categoryOptions,
   troubleshootingOptions,
