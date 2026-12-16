@@ -41,6 +41,8 @@ Open `index.html` in a browser with an internet connection to load Phaser 3.90. 
 
 `engine.js` owns the shift state and publishes updates used by both `department.js` and the workstation in `script.js`. Walking does not advance the clock. Ticket actions and waiting still spend shift time.
 
+Characters are drawn at 0.29 scale (about 96 px tall) so they stand in proportion with the room's furniture.
+
 Press E near a coworker to talk. The senior technician walks between her desk and the printer, the manager checks the office and approaches for urgent tickets, and the warehouse liaison stays in the office. Coworkers pause their routes during dialogue and let the player pass through.
 
 When an existing Walk-up ticket arrives, its requester enters from the south doorway and waits near the help desk. **Investigate ticket** opens that incident in the workstation. A held ticket keeps the requester waiting. After the ticket closes, return to the department to see the requester react and leave.

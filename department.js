@@ -116,7 +116,9 @@ const departmentView = (() => {
   const sheets = ["technician", "manager", "senior", "warehouse", "employee"];
   const frameWidth = 256;
   const frameHeight = 384;
-  const characterScale = 0.20;
+  // Characters stand about 330 px tall in each frame; 0.29 makes them about 96 px,
+  // in proportion with the room's chairs, desks, and copier.
+  const characterScale = 0.29;
   const overheadOffset = Math.ceil(frameHeight * characterScale);
   const directions = ["down", "left", "right", "up"];
   const doorway = [480, 608];
@@ -161,7 +163,7 @@ const departmentView = (() => {
 
     createCharacter(sprite) {
       sprite.setOrigin(0.5, 0.96).setScale(characterScale);
-      const shadow = this.add.ellipse(sprite.x, sprite.y, 35, 13, 0x111723, 0.47);
+      const shadow = this.add.ellipse(sprite.x, sprite.y, 175 * characterScale, 65 * characterScale, 0x111723, 0.47);
       return { sprite, shadow, direction: "down" };
     }
 
@@ -403,7 +405,7 @@ const departmentView = (() => {
       this.placeCharacter(this.playerCharacter);
 
       let closest = null;
-      let distance = 54;
+      let distance = 62;
       const px = this.player.body.center.x;
       const py = this.player.body.center.y;
       for (const object of objects) {
@@ -417,7 +419,7 @@ const departmentView = (() => {
       for (const actor of this.coworkers) {
         if (actor.sprite.alpha < 0.8 || (actor === this.visitor && actor.route.length && !actor.wait)) continue;
         const gap = Math.hypot(px - actor.sprite.x, py - actor.sprite.y);
-        if (gap < Math.min(distance, 39)) {
+        if (gap < Math.min(distance, 52)) {
           closest = actor;
           distance = gap;
         }
