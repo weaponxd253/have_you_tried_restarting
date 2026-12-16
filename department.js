@@ -14,6 +14,10 @@ const departmentView = (() => {
   const engine = shiftEngine;
   let nearby = null;
   let conversationTicket = null;
+  // Set once Phaser is running; until then (or without Phaser) the classic workstation is used.
+  let openDesk = (app) => openWorkstation(app);
+  let leaveDesk = () => {};
+  let atDesk = false;
 
   function converse(name, line, ticket = null) {
     dialogueName.textContent = name;
@@ -27,7 +31,7 @@ const departmentView = (() => {
   dialogueTicket.addEventListener("click", () => {
     engine.selectTicket(conversationTicket.id);
     dialogue.close();
-    openWorkstation();
+    openDesk("ticket");
   });
 
   function show() {
@@ -60,12 +64,12 @@ const departmentView = (() => {
       return;
     }
     engine.selectTicket(call.id);
-    openWorkstation();
+    openDesk("ticket");
   }
 
   const objects = [
     ...[393, 648, 913].map((y) => ({
-      label: "Technician’s workstation", at: [208, y], use: openWorkstation
+      label: "Technician’s workstation", at: [208, y], use: () => openDesk()
     })),
     { label: "Help-desk phone", at: [363, 290], use: phone },
     { label: "Printer", at: [1105, 682], use() {
@@ -84,7 +88,7 @@ const departmentView = (() => {
   }
 
   back.addEventListener("click", show);
-  action.addEventListener("click", interact);
+  action.addEventListener("click", () => (atDesk ? leaveDesk() : interact()));
   engine.subscribe((type) => {
     if (type === "change") updateHud();
   });
@@ -129,6 +133,10 @@ const departmentView = (() => {
   const escalations = new Set(["security", "network", "apps", "dispatch"]);
 
   class DepartmentScene extends Phaser.Scene {
+    constructor() {
+      super("department");
+    }
+
     preload() {
       this.load.image("room", "assets/room.png");
       for (const sheet of sheets) {
@@ -438,7 +446,26 @@ const departmentView = (() => {
   world.addEventListener("keydown", (event) => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) event.preventDefault();
   });
-  new Phaser.Game({
+  function setDeskMode(on) {
+    atDesk = on;
+    department.dataset.mode = on ? "desk" : "floor";
+    action.disabled = !on && !nearby;
+    action.textContent = on ? "Leave desk" : nearby ? nearby.label : "Approach an object";
+  }
+
+  const DeskScene = createDeskScene({
+    engine,
+    world,
+    onLeave: () => {
+      game.scene.sleep("desk");
+      game.scene.wake("department");
+      setDeskMode(false);
+      world.focus({ preventScroll: true });
+    },
+    onClassic: openWorkstation
+  });
+
+  const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: world,
     width,
@@ -447,7 +474,18 @@ const departmentView = (() => {
     loader: { imageLoadType: "HTMLImageElement" },
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     physics: { default: "arcade" },
-    scene: DepartmentScene
+    scene: [DepartmentScene, DeskScene]
   });
+
+  openDesk = (app) => {
+    if (engine.state.shiftEnded) return;
+    if (atDesk) return;
+    setDeskMode(true);
+    game.scene.sleep("department");
+    if (game.scene.isSleeping("desk")) game.scene.wake("desk", { app });
+    else game.scene.run("desk", { app });
+    world.focus({ preventScroll: true });
+  };
+  leaveDesk = () => game.scene.getScene("desk").leave();
   return { show };
 })();

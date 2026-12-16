@@ -173,6 +173,17 @@ const cases = [
       diagnostics: { source: "Identity logs", text: "Five failed MFA prompts came from a new country in the last 20 minutes.", tone: "risk" },
       records: { source: "Policy record", text: "Today's rule: executive MFA resets require callback verification and security approval.", tone: "good" }
     },
+    minigames: {
+      verify: {
+        rows: [
+          { field: "Name", claimed: "Mira Vale", record: "Mira Vale" },
+          { field: "Department", claimed: "Executive Office", record: "Executive Office" },
+          { field: "Callback number", claimed: "•••-•••-9017", record: "•••-•••-0142" },
+          { field: "Callback phrase", claimed: "Not given", record: "Required" },
+          { field: "MFA exception", claimed: "Emergency bypass", record: "None on file" }
+        ]
+      }
+    },
     correctPriority: "P2",
     correctDiagnosis: "social_engineering",
     correctCategory: "security",
@@ -1387,7 +1398,8 @@ function nextActionFor(item) {
   };
 }
 
-function reveal(caseItem, actionId) {
+// minutesDelta lets a desk mini-game shorten or lengthen the action; it never changes what is revealed.
+function reveal(caseItem, actionId, minutesDelta = 0) {
   if (!workable(caseItem) || caseItem.revealed.includes(actionId)) {
     return;
   }
@@ -1397,7 +1409,7 @@ function reveal(caseItem, actionId) {
   const progress = `Evidence ${evidenceCount(caseItem)}/${evidenceTotal(caseItem)}`;
   addAudit(caseItem, action.label, `${entry.source}: ${entry.text}`);
   addFeed(action.label, `${caseItem.title}: ${entry.source} added. ${progress}. ${entry.text}`, entry.tone === "risk" ? "bad" : "good");
-  advance(action.cost);
+  advance(Math.max(1, action.cost + minutesDelta));
 }
 
 function choosePriority(priority) {
