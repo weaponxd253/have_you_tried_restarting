@@ -541,6 +541,27 @@ h2 {
 
 .queue-meta,
 .feed-time,
+.evidence-fit {
+  display: inline-block;
+  margin-top: 6px;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: .78rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, .08);
+  color: var(--muted);
+}
+
+.evidence-fit.fits {
+  background: rgba(125, 207, 131, .18);
+  color: var(--green);
+}
+
+.evidence-fit.against {
+  background: rgba(232, 176, 77, .2);
+  color: var(--amber);
+}
+
 .evidence-source {
   color: var(--muted);
   font-size: .78rem;
@@ -2131,6 +2152,10 @@ h2 {
 
 .desk-toast[data-tone="bad"] {
   border-color: var(--red);
+}
+
+.desk-toast[data-tone="warn"] {
+  border-color: var(--amber);
 }
 
 .desk-toast.show {

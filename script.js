@@ -1,5 +1,5 @@
 (() => {
-const { START_MINUTE, HOLD_MINUTES, priorities, diagnosisOptions, categoryOptions, troubleshootingOptions, resolutionOptions, investigationActions, channelStatus, rules, formatTime, labelFor, evidenceCount, evidenceTotal, workable, classificationUnlocked, requirementItems, stageLabel, signalTags, activeRules, relevantRulesFor, strongestRuleFor, closeReadinessFor, resourceExhausted, finalActionHintFor, availableCases, futureCases, openCases, selectedCase, pct, strongestPattern, advance, slaDueMinute, holdCostFor, describeHoldCost, postponeCurrent, resumeCurrent, currentStage, missingClassificationTarget, nextActionFor, reveal, choosePriority, chooseDiagnosis, chooseCategory, toggleTroubleshooting, requestResolve, isMissReason, confirmCloseWarning, endShift, gradeLabel, shiftSummary, restartGame, queueOrder, selectTicket, waitForWork, cancelCloseWarning } = shiftEngine;
+const { START_MINUTE, HOLD_MINUTES, priorities, diagnosisOptions, categoryOptions, troubleshootingOptions, resolutionOptions, investigationActions, channelStatus, rules, formatTime, labelFor, evidenceCount, evidenceTotal, workable, classificationUnlocked, requirementItems, stageLabel, signalTags, activeRules, relevantRulesFor, strongestRuleFor, closeReadinessFor, resourceExhausted, finalActionHintFor, availableCases, futureCases, openCases, selectedCase, pct, strongestPattern, advance, slaDueMinute, holdCostFor, describeHoldCost, postponeCurrent, resumeCurrent, currentStage, missingClassificationTarget, nextActionFor, reveal, choosePriority, chooseDiagnosis, evidenceFit, chooseCategory, toggleTroubleshooting, requestResolve, isMissReason, confirmCloseWarning, endShift, gradeLabel, shiftSummary, restartGame, queueOrder, selectTicket, waitForWork, cancelCloseWarning } = shiftEngine;
 const els = {
   clock: document.querySelector("#clock"),
   closedCount: document.querySelector("#closedCount"),
@@ -615,12 +615,17 @@ function renderCase(item) {
     .filter((id) => id !== "initial")
     .forEach((id) => evidence.push(item.reveals[id]));
 
-  els.evidenceLog.innerHTML = evidence.map((entry) => `
+  const fitLabels = { fits: "✓ Fits your diagnosis", against: "? Doesn't fit your diagnosis" };
+  els.evidenceLog.innerHTML = evidence.map((entry) => {
+    const fit = item.diagnosis ? evidenceFit(entry, item.diagnosis) || "none" : null;
+    return `
     <article class="evidence-item ${entry.tone}">
       <span class="evidence-source">${entry.source}</span>
       <p>${entry.text}</p>
+      ${fit ? `<span class="evidence-fit ${fit}">${fitLabels[fit] || "No bearing on your diagnosis"}</span>` : ""}
     </article>
-  `).join("");
+  `;
+  }).join("");
   renderRiskLens(item);
 }
 

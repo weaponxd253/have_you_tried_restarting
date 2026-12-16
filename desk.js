@@ -116,7 +116,7 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       <p>Each ticket has four steps. The tracker at the top shows where you are; click a step to jump to it.</p>
       <ol>
         <li><b>Gather</b>: use the monitor tools (<kbd>M</kbd>) and the phone (<kbd>C</kbd>) to collect evidence. Every action costs shift minutes.</li>
-        <li><b>Diagnose</b>: on the evidence board (<kbd>B</kbd>), pick the cause, the team that owns it, and how urgent it is.</li>
+        <li><b>Diagnose</b>: on the evidence board (<kbd>B</kbd>), pick the cause, the team that owns it, and how urgent it is. Once a cause is pinned, each card is tagged <b>✓ Fits</b>, <b>? Doesn't fit</b> or <b>No bearing</b>. If a card doesn't fit, reconsider, or gather more.</li>
         <li><b>Fix</b>: choose the troubleshooting step that addresses the cause.</li>
         <li><b>Close</b>: fix it yourself, hand it off, refuse it, or watch it.</li>
       </ol>
@@ -796,12 +796,16 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
         return;
       }
       const seen = this.seen(item);
+      // Once a diagnosis is pinned, each found card says whether it fits it.
+      const fitKey = item.id + ":" + (item.diagnosis || "");
+      const freshFit = this.lastFitKey !== fitKey;
+      this.lastFitKey = fitKey;
       this.cardsFor(item).slice(0, 6).forEach((card, i) => {
         const x = 128 + (i % 3) * 170;
         const y = 238 + Math.floor(i / 3) * 222;
         const tilt = ((hash(item.id + card.key) % 7) - 3) * 0.9;
         const fresh = !card.missing && !seen.has(card.key);
-        const node = card.missing ? this.missingCard(card) : this.evidenceCard(card);
+        const node = card.missing ? this.missingCard(card) : this.evidenceCard(card, item.diagnosis, freshFit && !entering ? i : -1);
         node.setPosition(x, y).setAngle(card.missing ? 0 : tilt);
         this.boardItems.add(node);
         if (!card.missing) {
@@ -816,7 +820,7 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       ref("badge").hidden = true;
     }
 
-    evidenceCard(card) {
+    evidenceCard(card, diagnosis, popIndex = -1) {
       const texture = card.initial ? "card-blank" : card.tone === "risk" ? "card-risk" : card.tone === "good" ? "card-good" : "card-info";
       const pin = card.initial ? "white" : card.tone === "risk" ? "red" : card.tone === "good" ? "green" : "blue";
       const node = this.add.container(0, 0);
@@ -829,6 +833,7 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       });
       const pinSprite = this.add.image(0, -96, "pushpins", pinFrame[pin]).setScale(1.2);
       node.add([paper, title, body, pinSprite]);
+      if (diagnosis) node.add(this.fitMark(engine.evidenceFit(card, diagnosis), popIndex));
       node.setSize(150, 202).setInteractive({ useHandCursor: true });
       node.on("pointerover", () => {
         this.boardItems.bringToTop(node);
@@ -836,6 +841,39 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       });
       node.on("pointerout", () => this.tweens.add({ targets: node, scale: 1, duration: 140 }));
       return node;
+    }
+
+    // A tag hanging off the bottom of a card: fits the pinned diagnosis, contradicts it, or has no bearing.
+    fitMark(fit, popIndex) {
+      const look = {
+        fits: { text: "✓ Fits", fill: 0x2f7d3a, edge: 0x3f9b4a },
+        against: { text: "? Doesn't fit", fill: 0xb86f12, edge: 0xe0952a },
+        none: { text: "No bearing", fill: 0x5b5246, edge: null }
+      }[fit || "none"];
+      const parts = [];
+      if (look.edge) {
+        const glow = this.add.graphics();
+        glow.lineStyle(4, look.edge, 0.9).strokeRoundedRect(-78, -104, 156, 208, 6);
+        parts.push(glow);
+      }
+      const tag = this.add.container(0, 101);
+      const label = this.add.text(0, 0, look.text, {
+        fontFamily: "sans-serif", fontSize: "12px", fontStyle: "bold", color: "#ffffff", resolution: 2
+      }).setOrigin(0.5);
+      const width = label.width + 20;
+      const pill = this.add.graphics();
+      pill.fillStyle(look.fill, fit ? 1 : 0.85).fillRoundedRect(-width / 2, -11, width, 22, 11);
+      tag.add([pill, label]);
+      parts.push(tag);
+      if (popIndex >= 0) {
+        tag.setScale(0);
+        this.tweens.add({ targets: tag, scale: 1, duration: 220, delay: 80 + popIndex * 90, ease: "Back.easeOut" });
+        if (parts[0] !== tag) {
+          parts[0].setAlpha(0);
+          this.tweens.add({ targets: parts[0], alpha: 1, duration: 260, delay: 80 + popIndex * 90 });
+        }
+      }
+      return parts;
     }
 
     missingCard(card) {
@@ -870,6 +908,13 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
           const label = this.add.text(0, -34, slot.label.toUpperCase(), { fontFamily: "monospace", fontSize: "12px", color: "#5c6670", resolution: 2 }).setOrigin(0.5);
           const value = this.add.text(0, 6, slot.value, { fontFamily: "sans-serif", fontSize: "20px", fontStyle: "bold", color: "#1d2733", align: "center", wordWrap: { width: 220 }, resolution: 2 }).setOrigin(0.5);
           node.add([paper, label, value, this.add.image(0, -58, "pushpins", pinFrame[slot.pin]).setScale(1.2)]);
+          if (slot.id === "diagnosis") {
+            const fit = engine.evidenceFitSummary(item);
+            const line = this.add.text(0, 40, `✓ ${fit.fits} fit   ? ${fit.against} don't`, {
+              fontFamily: "sans-serif", fontSize: "13px", fontStyle: "bold", color: fit.against ? "#a35c00" : "#2f7d3a", resolution: 2
+            }).setOrigin(0.5);
+            node.add(line);
+          }
         } else {
           const box = this.add.graphics();
           box.fillStyle(0x3b2414, 0.12).fillRoundedRect(-125, -65, 250, 130, 8);
@@ -937,6 +982,12 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       this.picker = this.nextMissing(item) || null;
       this.render();
       if (!this.picker) this.toast("Diagnosis complete. Next: Fix.", "good");
+      else if (kind === "diagnosis") {
+        const fit = engine.evidenceFitSummary(item);
+        const name = engine.labelFor(engine.diagnosisOptions, id);
+        if (fit.against) this.toast(`${fit.against} card${fit.against > 1 ? "s" : ""} on the board ${fit.against > 1 ? "don't" : "doesn't"} fit ${name}.`, "warn");
+        else this.toast(`${fit.fits} of ${fit.total} cards fit ${name}. Nothing contradicts it yet.`, "good");
+      }
     }
 
     renderPicker() {
@@ -952,7 +1003,7 @@ function createDeskScene({ engine, world, onLeave, onClassic }) {
       }
       const kinds = [["diagnosis", "Cause"], ["category", "Owner"], ["priority", "Urgency"]];
       const prompts = {
-        diagnosis: ["What is causing it?", "Three suspects fit this ticket. Pick the one your evidence supports."],
+        diagnosis: ["What is causing it?", "Three suspects fit this ticket. Once you pin one, each card shows whether it fits. You can change it any time."],
         category: ["Who owns this kind of problem?", "Pick the team whose job this is."],
         priority: ["How urgent is it?", "Judge the impact, not how loudly it was reported."]
       };

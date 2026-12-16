@@ -162,6 +162,9 @@ const channelStatus = [
   { id: "Follow-up", label: "Follow-ups" }
 ];
 
+// Evidence entries may list the suspects they support (fits) and contradict (against).
+// The desk marks pinned cards with these once a diagnosis is chosen; entries with
+// neither have no bearing on the cause. Wrong suspects are allowed some fits.
 const cases = [
   {
     id: "exec-mfa",
@@ -181,12 +184,12 @@ const cases = [
       Pressure: "Caller repeatedly asks you to skip the ticket process"
     },
     evidence: [
-      { source: "Initial report", text: "Caller knows the CEO's travel city but cannot answer the callback phrase.", tone: "risk" }
+      { source: "Initial report", text: "Caller knows the CEO's travel city but cannot answer the callback phrase.", tone: "risk", fits: ["social_engineering"], against: ["identity_outage"] }
     ],
     reveals: {
-      verify: { source: "Directory check", text: "Mira Vale's verified number ends in 0142. This call came from 9017. The CEO office has no emergency bypass exception.", tone: "risk" },
-      question: { source: "Follow-up", text: "When asked for employee ID, caller gives the CEO's public-facing email alias instead.", tone: "risk" },
-      diagnostics: { source: "Identity logs", text: "Five failed MFA prompts came from a new country in the last 20 minutes.", tone: "risk" },
+      verify: { source: "Directory check", text: "Mira Vale's verified number ends in 0142. This call came from 9017. The CEO office has no emergency bypass exception.", tone: "risk", fits: ["social_engineering", "unauthorized_access"], against: ["identity_outage"] },
+      question: { source: "Follow-up", text: "When asked for employee ID, caller gives the CEO's public-facing email alias instead.", tone: "risk", fits: ["social_engineering"], against: ["unauthorized_access"] },
+      diagnostics: { source: "Identity logs", text: "Five failed MFA prompts came from a new country in the last 20 minutes.", tone: "risk", fits: ["social_engineering", "identity_outage"] },
       records: { source: "Policy record", text: "Today's rule: executive MFA resets require callback verification and security approval.", tone: "good" }
     },
     // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
@@ -241,13 +244,13 @@ const cases = [
       Business: "Outbound shipments stopped"
     },
     evidence: [
-      { source: "Initial report", text: "Multiple devices with the same update time fail at login.", tone: "risk" }
+      { source: "Initial report", text: "Multiple devices with the same update time fail at login.", tone: "risk", fits: ["app_update_failure", "identity_outage"], against: ["av_hardware"] }
     ],
     reveals: {
       verify: { source: "Directory check", text: "Requester is the shipping lead on duty and submitted from a managed floor terminal.", tone: "good" },
-      question: { source: "Follow-up", text: "Rebooting one scanner gets to the login screen, then the inventory app crashes.", tone: "risk" },
-      diagnostics: { source: "Device logs", text: "Inventory client version 7.4.2 crashes on the WH-B device group only.", tone: "risk" },
-      records: { source: "Change calendar", text: "Field techs have a rollback package for warehouse devices, but only two dispatches remain today.", tone: "good" }
+      question: { source: "Follow-up", text: "Rebooting one scanner gets to the login screen, then the inventory app crashes.", tone: "risk", fits: ["app_update_failure"], against: ["identity_outage", "av_hardware"] },
+      diagnostics: { source: "Device logs", text: "Inventory client version 7.4.2 crashes on the WH-B device group only.", tone: "risk", fits: ["app_update_failure"], against: ["identity_outage", "av_hardware"] },
+      records: { source: "Change calendar", text: "Field techs have a rollback package for warehouse devices, but only two dispatches remain today.", tone: "good", fits: ["app_update_failure"] }
     },
     // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
     suspects: ["app_update_failure", "av_hardware", "identity_outage"],
@@ -301,12 +304,12 @@ const cases = [
       Pattern: "Regional but not tied to one ISP"
     },
     evidence: [
-      { source: "Monitoring", text: "Failure rate rose from 2 percent to 41 percent in eight minutes.", tone: "risk" }
+      { source: "Monitoring", text: "Failure rate rose from 2 percent to 41 percent in eight minutes.", tone: "risk", fits: ["identity_outage"], against: ["unauthorized_access"] }
     ],
     reveals: {
       verify: { source: "Source validation", text: "The alert is from a trusted monitor and matches incoming user reports.", tone: "good" },
-      question: { source: "Caller sample", text: "Affected users can reach the internet but get looped back to sign-in.", tone: "risk" },
-      diagnostics: { source: "Service status", text: "Identity provider token signing latency is degraded. VPN appliances are healthy.", tone: "risk" },
+      question: { source: "Caller sample", text: "Affected users can reach the internet but get looped back to sign-in.", tone: "risk", fits: ["identity_outage"], against: ["av_hardware"] },
+      diagnostics: { source: "Service status", text: "Identity provider token signing latency is degraded. VPN appliances are healthy.", tone: "risk", fits: ["identity_outage"], against: ["av_hardware"] },
       records: { source: "Runbook", text: "Mass remote access failure is P1 when more than one region is affected.", tone: "good" }
     },
     // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
@@ -361,13 +364,13 @@ const cases = [
       Request: "Add payroll read access"
     },
     evidence: [
-      { source: "Initial report", text: "Requester is polite but has no written approval and is using an unmanaged device.", tone: "risk" }
+      { source: "Initial report", text: "Requester is polite but has no written approval and is using an unmanaged device.", tone: "risk", fits: ["unauthorized_access", "social_engineering"] }
     ],
     reveals: {
-      verify: { source: "Manager check", text: "Manager is on PTO today. Finance access requests require a ticket from the approver group.", tone: "risk" },
-      question: { source: "Follow-up", text: "Requester says 'I only need one file' but cannot name the report owner.", tone: "risk" },
-      diagnostics: { source: "Access logs", text: "The temp account has never accessed payroll systems before.", tone: "risk" },
-      records: { source: "Data policy", text: "Payroll data is restricted. No counter approvals and no personal devices.", tone: "good" }
+      verify: { source: "Manager check", text: "Manager is on PTO today. Finance access requests require a ticket from the approver group.", tone: "risk", fits: ["unauthorized_access"] },
+      question: { source: "Follow-up", text: "Requester says 'I only need one file' but cannot name the report owner.", tone: "risk", fits: ["unauthorized_access", "social_engineering"] },
+      diagnostics: { source: "Access logs", text: "The temp account has never accessed payroll systems before.", tone: "risk", fits: ["unauthorized_access"], against: ["social_engineering", "asset_custody"] },
+      records: { source: "Data policy", text: "Payroll data is restricted. No counter approvals and no personal devices.", tone: "good", fits: ["unauthorized_access"], against: ["asset_custody"] }
     },
     // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
     suspects: ["unauthorized_access", "social_engineering", "asset_custody"],
@@ -421,13 +424,13 @@ const cases = [
       Pressure: "Revenue meeting"
     },
     evidence: [
-      { source: "Initial report", text: "Two users tried different laptops and cables with the same result.", tone: "risk" }
+      { source: "Initial report", text: "Two users tried different laptops and cables with the same result.", tone: "risk", fits: ["av_hardware"], against: ["app_update_failure", "endpoint_malware"] }
     ],
     reveals: {
       verify: { source: "Directory check", text: "Requester is a sales director assigned to the room booking.", tone: "good" },
-      question: { source: "Follow-up", text: "The room tablet can change volume but cannot switch input.", tone: "risk" },
-      diagnostics: { source: "AV controller", text: "Controller is online, but HDMI matrix port 3 is faulted.", tone: "risk" },
-      records: { source: "Room history", text: "Same matrix failed twice this quarter. Field tech replacement stock is nearby.", tone: "good" }
+      question: { source: "Follow-up", text: "The room tablet can change volume but cannot switch input.", tone: "risk", fits: ["av_hardware", "app_update_failure"] },
+      diagnostics: { source: "AV controller", text: "Controller is online, but HDMI matrix port 3 is faulted.", tone: "risk", fits: ["av_hardware"], against: ["app_update_failure"] },
+      records: { source: "Room history", text: "Same matrix failed twice this quarter. Field tech replacement stock is nearby.", tone: "good", fits: ["av_hardware"] }
     },
     // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
     suspects: ["av_hardware", "app_update_failure", "endpoint_malware"],
@@ -484,9 +487,9 @@ const cases = [
     ],
     reveals: {
       verify: { source: "Directory check", text: "Caller passed callback verification and is the assigned owner of AP-LAP-184.", tone: "good" },
-      question: { source: "Follow-up", text: "The attachment was a password-protected zip from outside the company.", tone: "risk" },
-      diagnostics: { source: "Endpoint alert", text: "EDR flags a suspicious PowerShell child process from the unzip folder.", tone: "risk" },
-      records: { source: "Security runbook", text: "Payment-system laptops with suspected malware require immediate containment.", tone: "good" }
+      question: { source: "Follow-up", text: "The attachment was a password-protected zip from outside the company.", tone: "risk", fits: ["endpoint_malware", "mailbox_compromise"] },
+      diagnostics: { source: "Endpoint alert", text: "EDR flags a suspicious PowerShell child process from the unzip folder.", tone: "risk", fits: ["endpoint_malware"], against: ["app_update_failure", "mailbox_compromise"] },
+      records: { source: "Security runbook", text: "Payment-system laptops with suspected malware require immediate containment.", tone: "good", fits: ["endpoint_malware"] }
     },
     // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
     suspects: ["endpoint_malware", "mailbox_compromise", "app_update_failure"],
@@ -539,13 +542,13 @@ const cases = [
       Pattern: "Only messages with refund keywords vanish"
     },
     evidence: [
-      { source: "Initial report", text: "The mailbox is business critical but only certain messages are affected.", tone: "risk" }
+      { source: "Initial report", text: "The mailbox is business critical but only certain messages are affected.", tone: "risk", fits: ["mailbox_compromise"], against: ["app_update_failure"] }
     ],
     reveals: {
       verify: { source: "Directory check", text: "Requester is the mailbox owner and submitted through the service portal.", tone: "good" },
-      question: { source: "Follow-up", text: "Missing messages are not in deleted items. One customer forwarded a copy with a refund keyword.", tone: "risk" },
-      diagnostics: { source: "Mailbox audit", text: "A new inbox rule forwards refund emails to an external address, then hides them.", tone: "risk" },
-      records: { source: "Prior ticket", text: "A delegate had an MFA fatigue report yesterday and has not changed their password.", tone: "risk" }
+      question: { source: "Follow-up", text: "Missing messages are not in deleted items. One customer forwarded a copy with a refund keyword.", tone: "risk", fits: ["mailbox_compromise"] },
+      diagnostics: { source: "Mailbox audit", text: "A new inbox rule forwards refund emails to an external address, then hides them.", tone: "risk", fits: ["mailbox_compromise"], against: ["app_update_failure", "unauthorized_access"] },
+      records: { source: "Prior ticket", text: "A delegate had an MFA fatigue report yesterday and has not changed their password.", tone: "risk", fits: ["mailbox_compromise", "unauthorized_access"] }
     },
     // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
     suspects: ["mailbox_compromise", "app_update_failure", "unauthorized_access"],
@@ -598,13 +601,13 @@ const cases = [
       Pressure: "Onboarding starts soon"
     },
     evidence: [
-      { source: "Initial report", text: "The spare laptop request is legitimate, but asset custody still matters.", tone: "good" }
+      { source: "Initial report", text: "The spare laptop request is legitimate, but asset custody still matters.", tone: "good", fits: ["asset_custody"], against: ["unauthorized_access"] }
     ],
     reveals: {
-      verify: { source: "Directory check", text: "People Ops requester is assigned to today's onboarding roster.", tone: "good" },
-      question: { source: "Follow-up", text: "The new hire needs email, SSO, and engineering docs, not admin rights.", tone: "good" },
-      diagnostics: { source: "Imaging status", text: "ENG-LAP-302 will finish in 70 minutes. A clean spare is ready in the depot.", tone: "good" },
-      records: { source: "Asset record", text: "Spare ENG-LAP-118 can be issued if custody is transferred before handoff.", tone: "good" }
+      verify: { source: "Directory check", text: "People Ops requester is assigned to today's onboarding roster.", tone: "good", against: ["unauthorized_access"] },
+      question: { source: "Follow-up", text: "The new hire needs email, SSO, and engineering docs, not admin rights.", tone: "good", against: ["unauthorized_access"] },
+      diagnostics: { source: "Imaging status", text: "ENG-LAP-302 will finish in 70 minutes. A clean spare is ready in the depot.", tone: "good", fits: ["asset_custody"], against: ["av_hardware"] },
+      records: { source: "Asset record", text: "Spare ENG-LAP-118 can be issued if custody is transferred before handoff.", tone: "good", fits: ["asset_custody"] }
     },
     // The diagnosis shortlist shown at the desk; it always includes the correct diagnosis.
     suspects: ["asset_custody", "av_hardware", "unauthorized_access"],
@@ -1601,6 +1604,26 @@ function choosePriority(priority) {
   emit("change");
 }
 
+// How one evidence entry bears on a diagnosis: "fits", "against" or null.
+function evidenceFit(entry, diagnosis) {
+  if (!entry || !diagnosis) return null;
+  if ((entry.against || []).includes(diagnosis)) return "against";
+  if ((entry.fits || []).includes(diagnosis)) return "fits";
+  return null;
+}
+
+// The evidence found so far, and how much of it fits or contradicts a diagnosis.
+function foundEvidence(caseItem) {
+  if (!caseItem) return [];
+  return [...caseItem.evidence, ...caseItem.revealed.filter((id) => caseItem.reveals[id]).map((id) => caseItem.reveals[id])];
+}
+
+function evidenceFitSummary(caseItem, diagnosis = caseItem?.diagnosis) {
+  const found = foundEvidence(caseItem);
+  const marks = found.map((entry) => evidenceFit(entry, diagnosis));
+  return { total: found.length, fits: marks.filter((m) => m === "fits").length, against: marks.filter((m) => m === "against").length };
+}
+
 function chooseDiagnosis(diagnosis) {
   const current = selectedCase();
   if (!classificationUnlocked(current)) return;
@@ -1952,11 +1975,12 @@ function makeFollowUpCase(caseItem, good, minute) {
         text: good
           ? `${consequenceSummary} Why it mattered: ${consequenceReason} Confirm notes and user impact before archiving.`
           : `${consequenceSummary} Why it mattered: ${consequenceReason} Original close was ${caseItem.quality}: ${caseItem.evaluation.reasons.slice(-2).join(" ")}`,
-        tone: good ? "good" : "risk"
+        tone: good ? "good" : "risk",
+        fits: [caseItem.correctDiagnosis]
       }
     ],
     reveals: {
-      verify: { source: "Ticket link", text: "The follow-up is tied to the original case and requester history.", tone: "good" },
+      verify: { source: "Ticket link", text: "The follow-up is tied to the original case and requester history.", tone: "good", fits: [caseItem.correctDiagnosis] },
       question: { source: "User check", text: good ? "The affected team confirms service is stable." : "The affected team reports the issue is still creating work.", tone: good ? "good" : "risk" },
       diagnostics: { source: "Health check", text: good ? "No new matching alerts are active." : `${correctiveOwner} still needs the remaining risk routed.`, tone: good ? "good" : "risk" },
       records: { source: "Case review", text: "The missing piece is a clear note trail and owner handoff.", tone: "good" }
@@ -2255,6 +2279,9 @@ return {
   reveal,
   choosePriority,
   chooseDiagnosis,
+  evidenceFit,
+  foundEvidence,
+  evidenceFitSummary,
   chooseCategory,
   toggleTroubleshooting,
   requestResolve,
